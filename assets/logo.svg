@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="180" viewBox="0 0 760 180" role="img" aria-label="icsyara — ICS/OT YARA scanner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#161b22"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f2c94c"/>
+      <stop offset="1" stop-color="#e0b83a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- panel -->
+  <rect x="0" y="0" width="760" height="180" rx="18" fill="url(#bg)"/>
+  <rect x="1" y="1" width="758" height="178" rx="17" fill="none" stroke="#30363d" stroke-width="2"/>
+
+  <!-- shield emblem -->
+  <g transform="translate(56,34)">
+    <path d="M56 2 L104 20 V60 C104 92 82 108 56 116 C30 108 8 92 8 60 V20 Z"
+          fill="none" stroke="url(#gold)" stroke-width="4" stroke-linejoin="round"/>
+    <!-- radar / scan sweep -->
+    <circle cx="56" cy="58" r="30" fill="none" stroke="#3fb950" stroke-width="2" opacity="0.55"/>
+    <circle cx="56" cy="58" r="18" fill="none" stroke="#3fb950" stroke-width="2" opacity="0.8"/>
+    <circle cx="56" cy="58" r="4" fill="#3fb950"/>
+    <line x1="56" y1="58" x2="82" y2="40" stroke="#3fb950" stroke-width="2.5" stroke-linecap="round"/>
+    <!-- match ping -->
+    <circle cx="72" cy="46" r="4.5" fill="#f2c94c"/>
+  </g>
+
+  <!-- wordmark -->
+  <text x="196" y="78" font-family="'Segoe UI',Helvetica,Arial,sans-serif" font-size="52" font-weight="700" fill="#f0f6fc">ics<tspan fill="url(#gold)">yara</tspan></text>
+  <text x="198" y="112" font-family="'Segoe UI',Helvetica,Arial,sans-serif" font-size="19" fill="#8b949e">Public YARA rule aggregator + EWS / firmware scanner</text>
+
+  <!-- engine tag -->
+  <g transform="translate(198,128)">
+    <rect x="0" y="0" width="150" height="26" rx="13" fill="#21262d" stroke="#30363d"/>
+    <circle cx="16" cy="13" r="4" fill="#3fb950"/>
+    <text x="28" y="18" font-family="'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#c9d1d9">powered by YARA-X</text>
+  </g>
+  <g transform="translate(360,128)">
+    <rect x="0" y="0" width="132" height="26" rx="13" fill="#21262d" stroke="#30363d"/>
+    <text x="16" y="18" font-family="'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" fill="#c9d1d9">18k+ rules · Go</text>
+  </g>
+</svg>

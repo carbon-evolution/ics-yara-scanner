@@ -1,3 +1,15 @@
+<p align="center">
+  <img src="assets/logo.svg" alt="icsyara" width="620">
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/license-AGPL--3.0-blue.svg" alt="License: AGPL-3.0">
+  <img src="https://img.shields.io/badge/Go-1.24%2B-00ADD8.svg?logo=go&logoColor=white" alt="Go 1.24+">
+  <img src="https://img.shields.io/badge/engine-YARA--X-3fb950.svg" alt="Engine: YARA-X">
+  <img src="https://img.shields.io/badge/rules-18k%2B-e0b83a.svg" alt="18k+ rules">
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg" alt="Platform">
+</p>
+
 # icsyara
 
 Aggregates public YARA rules from many upstream repositories into one
@@ -10,6 +22,38 @@ general-malware coverage — an EWS is a Windows box, and commodity
 ransomware/RATs are the more likely find there. ICS malware families
 (Industroyer, TRITON/TRISIS, Stuxnet, Havex, …) are included and tagged
 with ATT&CK-for-ICS techniques.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph SRC["17 public repos (sources.yml)"]
+        A1[signature-base]
+        A2[Yara-Rules]
+        A3[Elastic]
+        A4[ESET / Nozomi ICS]
+        A5[... 13 more]
+    end
+
+    SRC -->|git clone| F[fetch → cache/]
+    F --> S[split multi-rule files]
+    S --> V{compile-validate<br/>with YARA-X}
+    V -->|broken| Q[(rules/_broken/)]
+    V -->|ok| D[dedupe by body hash]
+    D --> IDX[(rules/ + index.json<br/>18k unique rules)]
+
+    IDX --> C[compile all rules]
+    T1[EWS filesystem]:::tgt --> C
+    T2[firmware .bin]:::tgt -->|binwalk extract| C
+    C --> SCAN[concurrent scan]
+    SCAN --> R[matches → console / JSON / CSV<br/>exit 0 clean · 1 hit · 2 error]
+
+    classDef tgt fill:#21262d,stroke:#e0b83a,color:#f0f6fc;
+```
+
+The **collector** (`icsyara update`) builds the rule set; the **engine**
+(`icsyara scan`) uses it. They share nothing but the `rules/` directory, so
+you refresh rules on one schedule and scan on another.
 
 ## What it does
 
@@ -85,6 +129,21 @@ go build -o icsyara ./cmd/icsyara
 ```
 
 ## Rule sources & false positives
+
+A typical `icsyara update` yields ~18,400 unique validated rules. Where they
+come from:
+
+```mermaid
+pie showData
+    title Rules by source (unique, after validation + dedup)
+    "Yara-Rules project" : 11323
+    "signature-base" : 3203
+    "Elastic protections" : 2407
+    "ReversingLabs" : 1240
+    "Mandiant" : 171
+    "bartblaze / citizenlab / others" : 700
+    "ICS (ESET, Nozomi, MDudek)" : 158
+```
 
 Sources are listed in `sources.yml` (signature-base, Yara-Rules,
 Elastic protections-artifacts, ReversingLabs, Mandiant, ESET, Nozomi, and
