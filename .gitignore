@@ -1,0 +1,6 @@
+# Generated rule set and clone cache — reproducible via `icsyara update`.
+/rules/
+/cache/
+# Compiled binary.
+/icsyara
+*.test

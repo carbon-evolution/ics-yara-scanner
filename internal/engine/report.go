@@ -1,0 +1,51 @@
+package engine
+
+import (
+	"encoding/csv"
+	"encoding/json"
+	"io"
+	"strings"
+)
+
+// Finding is one rule match on one file.
+type Finding struct {
+	Rule    string   `json:"rule"`
+	File    string   `json:"file"`
+	Strings []string `json:"strings,omitempty"` // matched string identifiers
+	SHA256  string   `json:"sha256"`
+}
+
+// Options configures a scan.
+type Options struct {
+	MaxSizeBytes int64
+	Workers      int
+}
+
+// Stats summarizes a scan run.
+type Stats struct {
+	Scanned int
+	Skipped int
+	Errors  int
+}
+
+// WriteJSON writes findings as a JSON array.
+func WriteJSON(w io.Writer, fs []Finding) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(fs)
+}
+
+// WriteCSV writes findings as CSV with a header row.
+func WriteCSV(w io.Writer, fs []Finding) error {
+	cw := csv.NewWriter(w)
+	if err := cw.Write([]string{"rule", "file", "strings", "sha256"}); err != nil {
+		return err
+	}
+	for _, f := range fs {
+		if err := cw.Write([]string{f.Rule, f.File, strings.Join(f.Strings, "|"), f.SHA256}); err != nil {
+			return err
+		}
+	}
+	cw.Flush()
+	return cw.Error()
+}

@@ -1,0 +1,107 @@
+package engine
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"os"
+	"path/filepath"
+	"sync"
+
+	yara_x "github.com/VirusTotal/yara-x/go"
+)
+
+// ScanTree walks root and scans every regular file under the size cap,
+// using a bounded pool of workers, each with its own Scanner (YARA-X
+// scanners are not safe for concurrent use).
+func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, error) {
+	if opt.Workers <= 0 {
+		opt.Workers = 4
+	}
+	if opt.MaxSizeBytes <= 0 {
+		opt.MaxSizeBytes = 200 << 20
+	}
+
+	paths := make(chan string)
+	var findings []Finding
+	var stats Stats
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	for i := 0; i < opt.Workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sc := yara_x.NewScanner(rules)
+			for p := range paths {
+				fs, err := scanFile(sc, p)
+				mu.Lock()
+				if err != nil {
+					stats.Errors++
+				} else {
+					stats.Scanned++
+					findings = append(findings, fs...)
+				}
+				mu.Unlock()
+			}
+		}()
+	}
+
+	walkErr := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			mu.Lock()
+			stats.Errors++
+			mu.Unlock()
+			return nil
+		}
+		if d.IsDir() || d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			mu.Lock()
+			stats.Errors++
+			mu.Unlock()
+			return nil
+		}
+		if info.Size() > opt.MaxSizeBytes {
+			mu.Lock()
+			stats.Skipped++
+			mu.Unlock()
+			return nil
+		}
+		paths <- p
+		return nil
+	})
+	close(paths)
+	wg.Wait()
+	return findings, stats, walkErr
+}
+
+func scanFile(sc *yara_x.Scanner, path string) ([]Finding, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	res, err := sc.Scan(data)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(data)
+	hash := hex.EncodeToString(sum[:])
+	var out []Finding
+	for _, r := range res.MatchingRules() {
+		var ids []string
+		for _, p := range r.Patterns() {
+			if len(p.Matches()) > 0 {
+				ids = append(ids, p.Identifier())
+			}
+		}
+		out = append(out, Finding{
+			Rule:    r.Identifier(),
+			File:    path,
+			Strings: ids,
+			SHA256:  hash,
+		})
+	}
+	return out, nil
+}

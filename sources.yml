@@ -1,0 +1,144 @@
+# Maximal public YARA rule sources. Every entry is a public, auth-free git
+# repo. The collector clones each, compile-validates every rule with YARA-X,
+# dedupes across sources (first source wins, duplicates recorded), and
+# quarantines rules that will not compile under strict YARA-X.
+#
+# license = upstream license (recorded per rule in index.json).
+# families = optional hint used for ATT&CK-for-ICS tagging on ICS sources.
+# Set enabled:false on any repo that 404s or moves rather than deleting it.
+
+sources:
+  # ---- Broad, high-value general malware sets ----
+  - name: signature-base
+    kind: git
+    url: https://github.com/Neo23x0/signature-base.git
+    paths: ["yara/**/*.yar", "yara/**/*.yara"]
+    license: Detection-Rule-License-1.1
+    enabled: true
+
+  - name: yara-rules-project
+    kind: git
+    url: https://github.com/Yara-Rules/rules.git
+    # Only real detection categories. utils/, email/, crypto/, capabilities/,
+    # antidebug_antivm/ and deprecated/ are indicator building-blocks that
+    # match legitimate software or any text (e.g. the `domain` rule), so they
+    # are excluded to keep scan false-positives down.
+    paths:
+      - "malware/**/*.yar"
+      - "exploit_kits/**/*.yar"
+      - "cve_rules/**/*.yar"
+      - "maldocs/**/*.yar"
+      - "mobile_malware/**/*.yar"
+      - "packers/**/*.yar"
+      - "webshells/**/*.yar"
+    license: GPL-2.0
+    enabled: true
+
+  - name: elastic-protections
+    kind: git
+    url: https://github.com/elastic/protections-artifacts.git
+    paths: ["yara/**/*.yar", "yara/**/*.yara"]
+    license: Elastic-2.0
+    enabled: true
+
+  - name: reversinglabs
+    kind: git
+    url: https://github.com/reversinglabs/reversinglabs-yara-rules.git
+    paths: ["yara/**/*.yara", "yara/**/*.yar"]
+    license: MIT
+    enabled: true
+
+  - name: bartblaze
+    kind: git
+    url: https://github.com/bartblaze/Yara-rules.git
+    paths: ["rules/**/*.yar", "rules/**/*.yara"]
+    license: MIT
+    enabled: true
+
+  - name: inquest
+    kind: git
+    url: https://github.com/InQuest/yara-rules.git
+    paths: ["**/*.rule", "**/*.yara", "**/*.yar"]
+    license: BSD-3-Clause
+    enabled: true
+
+  - name: citizenlab
+    kind: git
+    url: https://github.com/citizenlab/malware-signatures.git
+    paths: ["**/*.yara", "**/*.yar"]
+    license: GPL-3.0
+    enabled: true
+
+  - name: deadbits
+    kind: git
+    url: https://github.com/deadbits/yara-rules.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: MIT
+    enabled: true
+
+  - name: mandiant-countermeasures
+    kind: git
+    url: https://github.com/mandiant/red_team_tool_countermeasures.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: Apache-2.0
+    enabled: true
+
+  - name: fireeye-sunburst
+    kind: git
+    url: https://github.com/fireeye/sunburst_countermeasures.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: Apache-2.0
+    enabled: true
+
+  - name: volexity
+    kind: git
+    url: https://github.com/volexity/threat-intel.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: Apache-2.0
+    enabled: true
+
+  - name: telekom-security
+    kind: git
+    url: https://github.com/telekom-security/malware_analysis.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: GPL-3.0
+    enabled: true
+
+  - name: stratosphere
+    kind: git
+    url: https://github.com/stratosphereips/yara-rules.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: GPL-2.0
+    enabled: true
+
+  - name: avast-ioc
+    kind: git
+    url: https://github.com/avast/ioc.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: MIT
+    enabled: true
+
+  # ---- ICS / OT malware families (tagged for ATT&CK-for-ICS) ----
+  - name: eset-malware-ioc
+    kind: git
+    url: https://github.com/eset/malware-ioc.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: BSD-2-Clause
+    families: [Industroyer]
+    enabled: true
+
+  - name: nozomi-tricotools
+    kind: git
+    url: https://github.com/NozomiNetworks/tricotools.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: GPL-3.0
+    families: [Triton]
+    enabled: true
+
+  - name: mdudek-ics
+    kind: git
+    url: https://github.com/MDudek-ICS/TRISIS-TRITON-HATMAN.git
+    paths: ["**/*.yar", "**/*.yara"]
+    license: unknown
+    families: [Triton]
+    enabled: true
