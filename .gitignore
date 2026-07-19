@@ -1,6 +1,24 @@
 # Generated rule set and clone cache — reproducible via `icsyara update`.
 /rules/
 /cache/
-# Compiled binary.
+
+# Compiled binary and Go build/test artifacts.
 /icsyara
+*.exe
 *.test
+*.out
+coverage.*
+/dist/
+
+# Local firmware/scan inputs & outputs (don't commit evidence).
+*.bin
+findings.json
+findings.csv
+
+# OS / editor cruft.
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.idea/
+.vscode/

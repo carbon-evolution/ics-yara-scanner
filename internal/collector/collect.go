@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Arthur Lin
+
 package collector
 
 import (
@@ -177,8 +180,8 @@ func selectFiles(dir string, patterns []string) ([]string, error) {
 func matchGlob(pattern, name string) bool {
 	if strings.Contains(pattern, "**") {
 		parts := strings.SplitN(pattern, "**/", 2)
-		prefix := parts[0]  // e.g. "malware/" or "" for a leading **
-		suffix := parts[1]  // e.g. "*.yar"
+		prefix := parts[0] // e.g. "malware/" or "" for a leading **
+		suffix := parts[1] // e.g. "*.yar"
 		if prefix != "" && !strings.HasPrefix(name, prefix) {
 			return false
 		}

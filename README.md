@@ -23,12 +23,45 @@ with ATT&CK-for-ICS techniques.
   `--firmware` runs `binwalk` to extract a packed blob first, then scans
   the extracted tree. Exit code: `0` clean, `1` matches found, `2` error.
 
-## Requirements
+## Prerequisites
 
-- Go 1.26+
-- [YARA-X](https://github.com/VirusTotal/yara-x) C API — `brew install yara-x`
-  (provides `libyara_x_capi` + pkg-config). CGO links against it.
-- `git` (fetch sources), `binwalk` (only for `--firmware`) — `brew install binwalk`
+### System tools
+
+| Tool | Why it's needed | Minimum |
+|------|-----------------|---------|
+| **Go toolchain** | builds the program (uses CGO) | 1.24+ (developed on 1.26) |
+| **YARA-X C API** (`libyara_x_capi`) | the scanning/validation engine; CGO links to it | 1.19+ |
+| **C compiler** (clang/gcc) | CGO needs it to link the YARA-X library | any recent |
+| **pkg-config** | tells the Go build where the YARA-X library lives | any |
+| **git** | `icsyara update` clones the rule-source repos | any |
+| **binwalk** | firmware extraction — only for `scan --firmware` | 2.x or 3.x |
+
+### Install the prerequisites
+
+**macOS (Homebrew):**
+```bash
+brew install go yara-x binwalk pkg-config
+# yara-x ships libyara_x_capi + header + pkg-config file automatically
+```
+
+**Linux (Debian/Ubuntu):**
+```bash
+sudo apt-get update && sudo apt-get install -y golang git pkg-config binwalk build-essential
+# YARA-X capi is not packaged; build it once with cargo (needs the Rust toolchain):
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh   # if you don't have cargo
+cargo install --git https://github.com/VirusTotal/yara-x yara-x-capi --root /usr/local
+```
+
+### Go module dependencies (fetched automatically by `go build`)
+
+| Module | Purpose |
+|--------|---------|
+| `github.com/VirusTotal/yara-x/go` | official YARA-X Go bindings (compile + scan) |
+| `gopkg.in/yaml.v3` | parses `sources.yml` |
+| `github.com/stretchr/testify`, `google.golang.org/protobuf` | pulled in transitively (tests / bindings) |
+
+Everything else is the Go standard library. Exact pinned versions live in
+`go.mod` / `go.sum`.
 
 ## Build & run
 
@@ -74,4 +107,26 @@ protocol-level task (S7/Modbus/CIP) handled by the companion
 
 ## License
 
-Scanner code: MIT. Aggregated rules retain their upstream licenses.
+The scanner's own source code is licensed under the **GNU Affero General
+Public License v3.0** (AGPL-3.0). See [`LICENSE`](LICENSE). In short: it is
+free software — you may use, study, modify, and redistribute it, but any
+distributed or network-served modified version must also make its source
+available under the same license.
+
+**Aggregated YARA rules are NOT covered by this license.** They are fetched
+at runtime from third-party repositories and each rule retains its own
+upstream license (recorded per rule in `rules/index.json`; the repo-level
+license is set in `sources.yml`). This project does not redistribute any
+rule bodies — `rules/` and `cache/` are generated locally and gitignored.
+If you redistribute a generated rule set, you must comply with each upstream
+rule's license (GPL-2.0, BSD, MIT, Elastic-2.0, Detection-Rule-License, etc.).
+See [`NOTICE`](NOTICE) for the source/licence attribution list.
+
+    icsyara — public YARA rule aggregator and EWS/firmware scanner
+    Copyright (C) 2026 Arthur Lin
+
+    This program is free software: you can redistribute it and/or modify it
+    under the terms of the GNU Affero General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or (at your
+    option) any later version. This program is distributed WITHOUT ANY
+    WARRANTY; see the GNU AGPL for details <https://www.gnu.org/licenses/>.

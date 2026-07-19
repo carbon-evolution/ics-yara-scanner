@@ -1,0 +1,48 @@
+icsyara
+Copyright (C) 2026 Arthur Lin
+
+This product's own source code is licensed under the GNU Affero General
+Public License v3.0 (see LICENSE).
+
+--------------------------------------------------------------------------
+Third-party YARA rule sources
+--------------------------------------------------------------------------
+`icsyara update` downloads YARA rules at runtime from the repositories below.
+These rules are NOT part of this project and are NOT covered by this project's
+AGPL-3.0 license. Each rule remains under its upstream license, recorded per
+rule in the generated rules/index.json. No rule bodies are stored in or
+redistributed by this repository (rules/ and cache/ are gitignored).
+
+If you redistribute a generated rule set, you must comply with each source's
+license.
+
+  Source (sources.yml name)   Repository                                          License
+  -------------------------   ------------------------------------------------    -----------------------------
+  signature-base              github.com/Neo23x0/signature-base                   Detection Rule License 1.1
+  yara-rules-project          github.com/Yara-Rules/rules                         GPL-2.0
+  elastic-protections         github.com/elastic/protections-artifacts            Elastic License 2.0
+  reversinglabs               github.com/reversinglabs/reversinglabs-yara-rules   MIT
+  bartblaze                   github.com/bartblaze/Yara-rules                     MIT
+  inquest                     github.com/InQuest/yara-rules                       BSD-3-Clause
+  citizenlab                  github.com/citizenlab/malware-signatures            GPL-3.0
+  deadbits                    github.com/deadbits/yara-rules                      MIT
+  mandiant-countermeasures    github.com/mandiant/red_team_tool_countermeasures   Apache-2.0
+  fireeye-sunburst            github.com/fireeye/sunburst_countermeasures         Apache-2.0
+  volexity                    github.com/volexity/threat-intel                    Apache-2.0
+  telekom-security            github.com/telekom-security/malware_analysis        GPL-3.0
+  stratosphere                github.com/stratosphereips/yara-rules               GPL-2.0
+  avast-ioc                   github.com/avast/ioc                                MIT
+  eset-malware-ioc            github.com/eset/malware-ioc                         BSD-2-Clause
+  nozomi-tricotools           github.com/NozomiNetworks/tricotools                GPL-3.0
+  mdudek-ics                  github.com/MDudek-ICS/TRISIS-TRITON-HATMAN          (upstream unspecified)
+
+Licenses shown are the repository-level licenses as declared in sources.yml
+and may differ from an individual rule's own stated license. Always check
+rules/index.json and the upstream repository before redistribution.
+
+--------------------------------------------------------------------------
+Bundled/linked components
+--------------------------------------------------------------------------
+  YARA-X (github.com/VirusTotal/yara-x) ............ BSD-3-Clause  (scan engine, linked via CGO)
+  gopkg.in/yaml.v3 ................................. MIT / Apache-2.0
+  MITRE ATT&CK for ICS (technique IDs referenced) .. ATT&CK Terms of Use (© The MITRE Corporation)

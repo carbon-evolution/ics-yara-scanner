@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Arthur Lin
+
 // Package collector fetches, validates, dedupes, and indexes YARA rules.
 package collector
 
