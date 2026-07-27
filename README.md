@@ -25,6 +25,10 @@ with ATT&CK-for-ICS techniques.
 
 ## How it works
 
+<p align="center">
+  <img src="docs/img/scan-engine-pipeline.png" alt="ICS YARA Scanner pipeline: 17 public rule sources → 1 Aggregate → 2 Validate (YARA-X) → 18,406 unique rules → 3 Scan (EWS/firmware, binwalk extract) → Matches" width="860">
+</p>
+
 ```mermaid
 flowchart LR
     subgraph SRC["17 public repos (sources.yml)"]
