@@ -26,7 +26,7 @@ with ATT&CK-for-ICS techniques.
 ## How it works
 
 <p align="center">
-  <img src="docs/img/scan-engine-pipeline.png" alt="ICS YARA Scanner pipeline: 17 public repos (sources.yml: signature-base, Yara-Rules, Elastic, ESET/Nozomi ICS, …) → git clone → fetch/cache → split multi-rule files → compile-validate with YARA-X (broken → rules/_broken/; ok → dedupe by body hash → rules/ + index.json, 18k unique rules); EWS filesystem and firmware .bin (binwalk extract) feed → compile all rules → concurrent scan" width="900">
+  <img src="docs/img/scan-pipeline-detailed.png" alt="ICS YARA Scanner pipeline: 17 public repos (sources.yml: signature-base, Yara-Rules, Elastic, ESET/Nozomi ICS, …) → git clone → fetch/cache → split multi-rule files → compile-validate with YARA-X (broken → rules/_broken/; ok → dedupe by body hash → rules/ + index.json, 18k unique rules); EWS filesystem and firmware .bin (binwalk extract) feed → compile all rules → concurrent scan" width="900">
 </p>
 
 The **collector** (`icsyara update`) builds the rule set; the **engine**
