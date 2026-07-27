@@ -26,34 +26,8 @@ with ATT&CK-for-ICS techniques.
 ## How it works
 
 <p align="center">
-  <img src="docs/img/scan-engine-pipeline.png" alt="ICS YARA Scanner pipeline: 17 public rule sources → 1 Aggregate → 2 Validate (YARA-X) → 18,406 unique rules → 3 Scan (EWS/firmware, binwalk extract) → Matches" width="860">
+  <img src="docs/img/scan-engine-pipeline.png" alt="ICS YARA Scanner pipeline: 17 public repos (sources.yml: signature-base, Yara-Rules, Elastic, ESET/Nozomi ICS, …) → git clone → fetch/cache → split multi-rule files → compile-validate with YARA-X (broken → rules/_broken/; ok → dedupe by body hash → rules/ + index.json, 18k unique rules); EWS filesystem and firmware .bin (binwalk extract) feed → compile all rules → concurrent scan" width="900">
 </p>
-
-```mermaid
-flowchart LR
-    subgraph SRC["17 public repos (sources.yml)"]
-        A1[signature-base]
-        A2[Yara-Rules]
-        A3[Elastic]
-        A4[ESET / Nozomi ICS]
-        A5[... 13 more]
-    end
-
-    SRC -->|git clone| F[fetch → cache/]
-    F --> S[split multi-rule files]
-    S --> V{compile-validate<br/>with YARA-X}
-    V -->|broken| Q[(rules/_broken/)]
-    V -->|ok| D[dedupe by body hash]
-    D --> IDX[(rules/ + index.json<br/>18k unique rules)]
-
-    IDX --> C[compile all rules]
-    T1[EWS filesystem]:::tgt --> C
-    T2[firmware .bin]:::tgt -->|binwalk extract| C
-    C --> SCAN[concurrent scan]
-    SCAN --> R[matches → console / JSON / CSV<br/>exit 0 clean · 1 hit · 2 error]
-
-    classDef tgt fill:#21262d,stroke:#e0b83a,color:#f0f6fc;
-```
 
 The **collector** (`icsyara update`) builds the rule set; the **engine**
 (`icsyara scan`) uses it. They share nothing but the `rules/` directory, so
