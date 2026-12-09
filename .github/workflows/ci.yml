@@ -18,7 +18,11 @@ jobs:
           toolchain: stable
       - name: Install YARA-X C API
         run: |
-          cargo install --git https://github.com/VirusTotal/yara-x --tag v1.25.0 --locked yara-x-capi --root /usr/local
+          # yara-x-capi is a C library (no binaries), built and installed with cargo-c.
+          cargo install cargo-c --locked
+          git clone --depth 1 --branch v1.25.0 https://github.com/VirusTotal/yara-x /tmp/yara-x
+          cd /tmp/yara-x && sudo env "PATH=$PATH" cargo cinstall -p yara-x-capi --release --locked --prefix /usr/local --libdir /usr/local/lib
+          sudo ldconfig
           echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Install binwalk
