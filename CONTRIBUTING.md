@@ -6,6 +6,9 @@ engine. Contributions of all sizes are welcome.
 
 ## Ground rules
 
+- Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md)
+  (Contributor Covenant 2.1). How decisions are made, who the maintainer is
+  and how to become one are in [`GOVERNANCE.md`](GOVERNANCE.md).
 - By contributing, you agree your changes are licensed under the project's
   **AGPL-3.0** (see [`LICENSE`](LICENSE)).
 - Do **not** commit rule bodies, firmware samples, or scan evidence — the
@@ -36,7 +39,10 @@ make vet                                     # go vet ./...
    relevant target for a while, e.g.
    `go test -run='^$' -fuzz='^FuzzSplitRules$' -fuzztime=60s ./internal/collector`,
    and commit any crasher the fuzzer writes under `testdata/fuzz/`.
-4. Open a pull request describing **what** changed and **why**. CI must pass.
+4. Open a pull request describing **what** changed and **why**, referencing
+   its issue (`Fixes #N`). CI must pass; it also prints the total statement
+   coverage (`go test -coverprofile=coverage.out ./...` then
+   `go tool cover -func=coverage.out | tail -1` to see it locally).
 
 ## Adding a rule source
 
