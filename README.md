@@ -12,6 +12,7 @@
   <a href="https://github.com/carbon-evolution/ics-yara-scanner/actions/workflows/ci.yml"><img src="https://github.com/carbon-evolution/ics-yara-scanner/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/carbon-evolution/ics-yara-scanner/security/code-scanning"><img src="https://github.com/carbon-evolution/ics-yara-scanner/actions/workflows/github-code-scanning/codeql/badge.svg" alt="CodeQL"></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/carbon-evolution/ics-yara-scanner"><img src="https://api.scorecard.dev/projects/github.com/carbon-evolution/ics-yara-scanner/badge" alt="OpenSSF Scorecard"></a>
+  <a href="https://www.bestpractices.dev/projects/17876"><img src="https://www.bestpractices.dev/projects/17876/badge" alt="OpenSSF Best Practices"></a>
 </p>
 
 # icsyara
