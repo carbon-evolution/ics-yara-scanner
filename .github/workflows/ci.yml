@@ -1,18 +1,29 @@
 name: ci
 on: [push, pull_request]
+
+permissions:
+  contents: read
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.26"
       - name: Install Rust (for YARA-X capi)
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: stable
       - name: Install YARA-X C API
         run: |
-          cargo install --git https://github.com/VirusTotal/yara-x yara-x-capi --root /usr/local
+          # yara-x-capi is a C library (no binaries), built and installed with cargo-c.
+          cargo install cargo-c --locked
+          git clone --depth 1 --branch v1.25.0 https://github.com/VirusTotal/yara-x /tmp/yara-x
+          cd /tmp/yara-x && cargo cinstall -p yara-x-capi --release --locked --destdir /tmp/stage --prefix /usr/local --libdir /usr/local/lib
+          sudo cp -a /tmp/stage/usr/local/. /usr/local/
+          sudo ldconfig
           echo "PKG_CONFIG_PATH=/usr/local/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
           echo "LD_LIBRARY_PATH=/usr/local/lib:$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
       - name: Install binwalk

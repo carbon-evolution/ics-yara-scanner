@@ -8,6 +8,10 @@
   <img src="https://img.shields.io/badge/engine-YARA--X-3fb950.svg" alt="Engine: YARA-X">
   <img src="https://img.shields.io/badge/rules-18k%2B-e0b83a.svg" alt="18k+ rules">
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg" alt="Platform">
+  <br>
+  <a href="https://github.com/carbon-evolution/ics-yara-scanner/actions/workflows/ci.yml"><img src="https://github.com/carbon-evolution/ics-yara-scanner/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/carbon-evolution/ics-yara-scanner/security/code-scanning"><img src="https://github.com/carbon-evolution/ics-yara-scanner/actions/workflows/github-code-scanning/codeql/badge.svg" alt="CodeQL"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/carbon-evolution/ics-yara-scanner"><img src="https://api.scorecard.dev/projects/github.com/carbon-evolution/ics-yara-scanner/badge" alt="OpenSSF Scorecard"></a>
 </p>
 
 # icsyara
