@@ -56,7 +56,7 @@ you refresh rules on one schedule and scan on another.
 | Tool | Why it's needed | Minimum |
 |------|-----------------|---------|
 | **Go toolchain** | builds the program (uses CGO) | 1.24+ (developed on 1.26) |
-| **YARA-X C API** (`libyara_x_capi`) | the scanning/validation engine; CGO links to it | 1.19+ |
+| **YARA-X C API** (`libyara_x_capi`) | the scanning/validation engine; CGO links to it | 1.25+ (matches the `yara-x/go` binding in go.mod) |
 | **C compiler** (clang/gcc) | CGO needs it to link the YARA-X library | any recent |
 | **pkg-config** | tells the Go build where the YARA-X library lives | any |
 | **git** | `icsyara update` clones the rule-source repos | any |
