@@ -6,6 +6,7 @@ package collector
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -58,7 +59,12 @@ func Collect(srcs []Source, work string) (*Result, error) {
 				continue
 			}
 			parsed, err := SplitRules(string(raw))
-			if err != nil {
+			if err != nil && len(parsed) > 0 {
+				// Truncated trailing rule: keep the complete rules before it.
+				rel, _ := filepath.Rel(dir, fp)
+				res.Errors = append(res.Errors, fmt.Sprintf("%s: %s: %v", s.Name, filepath.ToSlash(rel), err))
+			}
+			if len(parsed) == 0 {
 				continue // not a parseable rule file; skip
 			}
 			for _, pr := range parsed {
@@ -173,22 +179,37 @@ func selectFiles(dir string, patterns []string) ([]string, error) {
 	return out, err
 }
 
-// matchGlob supports a single "**" (any number of path segments) plus
-// standard path.Match semantics on the final segment. The literal prefix
-// before "**/" must match the head of the path, so "malware/**/*.yar" only
-// matches files under malware/, not everywhere.
+// matchGlob matches a slash-separated relative path against a pattern,
+// segment by segment. A "**" segment matches zero or more whole path
+// segments; every other segment uses path.Match semantics. So
+// "malware/**/*.yar" only matches files under malware/, "dir/**" matches
+// everything under dir/, and "a/**/b/*.yar" matches a/x/y/b/z.yar.
+//
+// Matching is a dynamic programme over (pattern, path) segment positions,
+// so it runs in O(len(pattern) * len(path)) segments even with many "**".
 func matchGlob(pattern, name string) bool {
-	if strings.Contains(pattern, "**") {
-		parts := strings.SplitN(pattern, "**/", 2)
-		prefix := parts[0] // e.g. "malware/" or "" for a leading **
-		suffix := parts[1] // e.g. "*.yar"
-		if prefix != "" && !strings.HasPrefix(name, prefix) {
-			return false
+	pat := strings.Split(pattern, "/")
+	seg := strings.Split(name, "/")
+	// reach[j] is true when the pattern so far can consume exactly seg[:j].
+	reach := make([]bool, len(seg)+1)
+	reach[0] = true
+	for _, p := range pat {
+		next := make([]bool, len(seg)+1)
+		if p == "**" {
+			for j, hit := 0, false; j <= len(seg); j++ {
+				hit = hit || reach[j]
+				next[j] = hit
+			}
+		} else {
+			for j := 0; j < len(seg); j++ {
+				if reach[j] {
+					if ok, _ := path.Match(p, seg[j]); ok {
+						next[j+1] = true
+					}
+				}
+			}
 		}
-		base := filepath.Base(name)
-		ok, _ := filepath.Match(suffix, base)
-		return ok
+		reach = next
 	}
-	ok, _ := filepath.Match(pattern, name)
-	return ok
+	return reach[len(seg)]
 }
