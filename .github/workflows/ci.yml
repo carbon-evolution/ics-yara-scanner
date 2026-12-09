@@ -30,8 +30,15 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y binwalk
       - name: Vet
         run: go vet ./...
-      - name: Test
-        run: go test ./...
+      - name: Test (with coverage)
+        run: go test -coverprofile=coverage.out ./...
+      - name: Coverage summary
+        # Prints total statement coverage on every push and PR; no threshold yet.
+        run: |
+          total=$(go tool cover -func=coverage.out | tail -1)
+          echo "$total"
+          echo "### Test coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo "\`$total\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Fuzz (short)
         # Seeds and testdata/fuzz/ corpora already ran in "Test"; this explores
         # new inputs for a fixed, short budget per target (~75s total).

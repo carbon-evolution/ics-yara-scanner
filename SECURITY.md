@@ -31,9 +31,15 @@ What to expect:
 
 Supported versions: `main`.
 
+## Assurance case
+
+[docs/ASSURANCE.md](docs/ASSURANCE.md) describes the threat model (untrusted upstream rule repositories, untrusted
+EWS and firmware content), the secure design principles applied, how common weaknesses are countered, and the known
+gaps that are still open.
+
 ## Hardening in place
 
-- CI runs `go vet` and `go test` on every push and pull request, against the YARA-X C API built from a pinned
+- CI runs `go vet`, `go test` (printing statement coverage) and short fuzz runs on every push and pull request, against the YARA-X C API built from a pinned
   release tag with its lockfile.
 - GitHub Actions are pinned to commit SHAs and run with a read-only token.
 - CodeQL (extended queries), Dependabot, secret scanning with push protection and OpenSSF Scorecard run on the
