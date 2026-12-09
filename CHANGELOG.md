@@ -9,6 +9,18 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 - `CONTRIBUTING.md` with development setup and rule-source guidance.
 - This `CHANGELOG.md`.
+- Go native fuzz targets for the collector (`FuzzSplitRules`,
+  `FuzzMatchGlob`, `FuzzParseSources`), with a short fuzz run in CI (#13).
+- `sources.yml` validation: unique, single-segment source names, a known
+  `kind`, and a `url` for enabled sources (#16).
+
+### Fixed
+- Rule splitting ignores braces inside text strings, regexes and comments,
+  and skips commented-out rules. Previously 138 of 2,888 upstream rule files
+  (e.g. Log4Shell `"${jndi:"` rules, Mandiant `all-yara.yar`) were dropped
+  whole. A truncated last rule no longer discards the rules before it (#15).
+- `sources.yml` `paths:` globs: `dir/**` no longer panics, and `**` now
+  matches whole segments anywhere in a pattern (#14).
 
 ## [0.1.0] - 2026-07-19
 

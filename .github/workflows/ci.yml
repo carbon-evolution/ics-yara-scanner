@@ -32,3 +32,10 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test ./...
+      - name: Fuzz (short)
+        # Seeds and testdata/fuzz/ corpora already ran in "Test"; this explores
+        # new inputs for a fixed, short budget per target (~75s total).
+        run: |
+          for target in FuzzSplitRules FuzzMatchGlob FuzzParseSources; do
+            go test -run='^$' -fuzz="^${target}\$" -fuzztime=25s ./internal/collector
+          done

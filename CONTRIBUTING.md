@@ -31,6 +31,11 @@ make vet                                     # go vet ./...
 2. Write a test first where it makes sense — every package under `internal/`
    has table-driven tests to follow as examples.
 3. Run `gofmt -w`, `go vet ./...`, and `go test ./...` before pushing.
+   Code that parses untrusted input (rule files, `sources.yml`) has Go fuzz
+   targets in `internal/collector/fuzz_test.go`. When you change it, run the
+   relevant target for a while, e.g.
+   `go test -run='^$' -fuzz='^FuzzSplitRules$' -fuzztime=60s ./internal/collector`,
+   and commit any crasher the fuzzer writes under `testdata/fuzz/`.
 4. Open a pull request describing **what** changed and **why**. CI must pass.
 
 ## Adding a rule source
