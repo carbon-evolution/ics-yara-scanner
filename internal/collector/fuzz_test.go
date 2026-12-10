@@ -107,6 +107,8 @@ func FuzzParseSources(f *testing.F) {
 		"sources:\n  - name: a\n    kind: git\n    url: file:///etc\n",
 		"sources:\n  - name: a\n    kind: http\n    url: https://u:p@example.org/x.yar\n",
 		"sources:\n  - name: a\n    kind: git\n    url: \"https://example.org/a\\tb\"\n",
+		"sources:\n  - name: a\n    kind: git\n    url: https://example.org/a.git\n    ref: v1.0\n",
+		"sources:\n  - name: a\n    kind: git\n    url: https://example.org/a.git\n    ref: --upload-pack=x\n",
 		"sources: [",
 		"",
 	} {
@@ -133,6 +135,10 @@ func FuzzParseSources(f *testing.F) {
 			}
 			if s.Enabled && s.URL == "" {
 				t.Fatalf("enabled source %q without url accepted", s.Name)
+			}
+			// A pinned ref is git-only and can never be read as an option.
+			if s.Ref != "" && (s.Kind != "git" || strings.HasPrefix(s.Ref, "-") || strings.Contains(s.Ref, "..") || !ValidRef(s.Ref)) {
+				t.Fatalf("source %q: unsafe ref %q accepted", s.Name, s.Ref)
 			}
 			if s.URL == "" {
 				continue

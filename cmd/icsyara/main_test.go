@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Arthur Lin
+
+package main
+
+import (
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/carbon-evolution/ics-yara-scanner/internal/index"
+)
+
+// capture runs fn with os.Stdout redirected and returns what it printed.
+func capture(t *testing.T, fn func()) string {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stdout
+	os.Stdout = w
+	done := make(chan string)
+	go func() { b, _ := io.ReadAll(r); done <- string(b) }()
+	fn()
+	w.Close()
+	os.Stdout = old
+	return <-done
+}
+
+func workWithRule(t *testing.T, rule string) string {
+	t.Helper()
+	work := t.TempDir()
+	os.MkdirAll(filepath.Join(work, "rules", "src"), 0o755)
+	if err := os.WriteFile(filepath.Join(work, "rules", "src", "r.yar"), []byte(rule), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return work
+}
+
+const evilRule = `rule EvilCfg { strings: $a="evilcfg" condition: $a }`
+
+// Issue #26: exit codes distinguish clean, matches, errors and incomplete.
+func TestScanExitCodes(t *testing.T) {
+	work := workWithRule(t, evilRule)
+	clean := t.TempDir()
+	os.WriteFile(filepath.Join(clean, "a.bin"), []byte("nothing"), 0o644)
+	hit := t.TempDir()
+	os.WriteFile(filepath.Join(hit, "a.bin"), []byte("xx evilcfg"), 0o644)
+
+	if got := run([]string{"scan", clean}, work); got != exitClean {
+		t.Errorf("clean: exit %d", got)
+	}
+	if got := run([]string{"scan", hit}, work); got != exitMatches {
+		t.Errorf("match: exit %d", got)
+	}
+	if os.Geteuid() != 0 { // root can read mode-000 files
+		unread := t.TempDir()
+		p := filepath.Join(unread, "locked.bin")
+		os.WriteFile(p, []byte("evilcfg"), 0o000)
+		if got := run([]string{"scan", unread}, work); got != exitIncomplete {
+			t.Errorf("unreadable file, no match: exit %d, want %d", got, exitIncomplete)
+		}
+	}
+
+	// A file that times out is incomplete, not clean.
+	slowWork := workWithRule(t, `rule Slow { condition:
+		for all i in (0..filesize) : ( for all j in (0..filesize) : ( uint8(i) != uint8(j) or true ) ) }`)
+	slow := t.TempDir()
+	os.WriteFile(filepath.Join(slow, "big.bin"), make([]byte, 200_000), 0o644)
+	if got := run([]string{"scan", "--timeout", "1s", slow}, slowWork); got != exitIncomplete {
+		t.Errorf("timeout: exit %d, want %d", got, exitIncomplete)
+	}
+}
+
+// Issue #26: a report that cannot be written is an error, not a silent skip.
+func TestScanReportWriteFailure(t *testing.T) {
+	work := workWithRule(t, evilRule)
+	hit := t.TempDir()
+	os.WriteFile(filepath.Join(hit, "a.bin"), []byte("evilcfg"), 0o644)
+	missing := filepath.Join(t.TempDir(), "no", "such", "dir")
+	for _, args := range [][]string{
+		{"scan", "--json", filepath.Join(missing, "f.json"), hit},
+		{"scan", "--csv", filepath.Join(missing, "f.csv"), hit},
+		{"scan", "--csv", t.TempDir(), hit}, // a directory
+	} {
+		if got := run(args, work); got != exitError {
+			t.Errorf("%v: exit %d, want %d", args, got, exitError)
+		}
+	}
+	ok := filepath.Join(t.TempDir(), "f.json")
+	if got := run([]string{"scan", "--json", ok, hit}, work); got != exitMatches {
+		t.Fatalf("writable report: exit %d", got)
+	}
+	if b, _ := os.ReadFile(ok); !strings.Contains(string(b), "EvilCfg") {
+		t.Fatalf("report not written: %s", b)
+	}
+}
+
+// Issue #26: attacker-chosen file names cannot inject spreadsheet formulas
+// into the CSV or escape sequences into the terminal.
+func TestScanEscapesHostileNames(t *testing.T) {
+	work := workWithRule(t, evilRule)
+	target := t.TempDir()
+	formula := `=HYPERLINK("http://x","y").bin`
+	ansi := "a\x1b[2J\x1b[31mb\nMATCH  Forged /etc/x.bin"
+	for _, n := range []string{formula, ansi} {
+		if err := os.WriteFile(filepath.Join(target, n), []byte("evilcfg"), 0o644); err != nil {
+			t.Skipf("filesystem rejects name %q: %v", n, err)
+		}
+	}
+	csvPath := filepath.Join(t.TempDir(), "f.csv")
+	var code int
+	out := capture(t, func() { code = run([]string{"scan", "--csv", csvPath, target}, work) })
+	if code != exitMatches {
+		t.Fatalf("exit %d", code)
+	}
+	if strings.ContainsRune(out, 0x1b) || strings.Contains(out, "\nMATCH  Forged") {
+		t.Fatalf("control characters reached the terminal: %q", out)
+	}
+	if !strings.Contains(out, `a\x1b[2J\x1b[31mb\x0aMATCH  Forged`) {
+		t.Fatalf("escaped name missing: %q", out)
+	}
+	b, _ := os.ReadFile(csvPath)
+	if !strings.Contains(string(b), `'=HYPERLINK(`) {
+		t.Fatalf("CSV formula not neutralised:\n%s", b)
+	}
+}
+
+// Issue #27: list --sources shows the recorded upstream revision.
+func TestListSourcesShowsCommit(t *testing.T) {
+	work := t.TempDir()
+	os.MkdirAll(filepath.Join(work, "rules"), 0o755)
+	const c = "0123456789abcdef0123456789abcdef01234567"
+	idx := &index.Index{
+		GeneratedAt: "2026-12-10T00:00:00Z",
+		Sources: []index.Source{
+			{Name: "good", Kind: "git", URL: "https://example.org/g.git", Ref: "v1", Commit: c, Rules: 1},
+			{Name: "web", Kind: "http", URL: "https://example.org/w.yar", ContentSHA256: strings.Repeat("ab", 32)},
+			{Name: "bad", Kind: "git", URL: "https://example.org/b.git", Error: "git reset failed\x1b[0m"},
+		},
+		Rules: []index.Rule{{Name: "R", Source: "good", File: "good/R.yar", BodyHash: "h", Commit: c}},
+	}
+	if err := idx.Save(filepath.Join(work, "rules", "index.json")); err != nil {
+		t.Fatal(err)
+	}
+	var code int
+	out := capture(t, func() { code = run([]string{"list", "--sources"}, work) })
+	if code != 0 {
+		t.Fatalf("exit %d", code)
+	}
+	for _, want := range []string{c + " (ref v1)", "sha256:abab", `FAILED: git reset failed\x1b[0m`, "2026-12-10T00:00:00Z"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if got := revision(idx.Sources[0]); got != c[:12] {
+		t.Errorf("revision = %q", got)
+	}
+}

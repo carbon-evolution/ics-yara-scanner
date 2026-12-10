@@ -4,6 +4,8 @@
 package collector
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -23,8 +25,8 @@ func TestGitArgsEndOptions(t *testing.T) {
 	if args[n-3] != "--" || args[n-2] != "-u" || args[n-1] != "-dir" {
 		t.Fatalf("clone args: %q", args)
 	}
-	f := gitFetchArgs("dir")
-	if f[len(f)-2] != "--" || f[len(f)-1] != "origin" {
+	f := gitFetchArgs("dir", "-ref")
+	if f[len(f)-3] != "--" || f[len(f)-2] != "origin" || f[len(f)-1] != "-ref" {
 		t.Fatalf("fetch args: %q", f)
 	}
 	for _, a := range [][]string{args, f} {
@@ -103,28 +105,32 @@ func TestFetchHTTP(t *testing.T) {
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "download.yar")
 
-	if err := fetchHTTP(client(5*time.Second), srv.URL+"/ok.yar", dest, 1024); err != nil {
+	sum, err := fetchHTTP(client(5*time.Second), srv.URL+"/ok.yar", dest, 1024)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(dest); string(b) != body {
 		t.Fatalf("got %q", b)
 	}
+	if want := sha256.Sum256([]byte(body)); sum != hex.EncodeToString(want[:]) {
+		t.Fatalf("content sha256 = %s", sum)
+	}
 	os.Remove(dest)
 
-	err := fetchHTTP(client(5*time.Second), srv.URL+"/big.yar", dest, 150)
+	_, err = fetchHTTP(client(5*time.Second), srv.URL+"/big.yar", dest, 150)
 	if !errors.Is(err, errTooLarge) {
 		t.Fatalf("size cap: err = %v", err)
 	}
-	if err := fetchHTTP(client(5*time.Second), srv.URL+"/ok.yar", dest, 5); !errors.Is(err, errTooLarge) {
+	if _, err := fetchHTTP(client(5*time.Second), srv.URL+"/ok.yar", dest, 5); !errors.Is(err, errTooLarge) {
 		t.Fatalf("Content-Length cap: err = %v", err)
 	}
-	if err := fetchHTTP(client(100*time.Millisecond), srv.URL+"/slow.yar", dest, 1024); err == nil {
+	if _, err := fetchHTTP(client(100*time.Millisecond), srv.URL+"/slow.yar", dest, 1024); err == nil {
 		t.Fatal("timeout not enforced")
 	}
-	if err := fetchHTTP(client(5*time.Second), srv.URL+"/redirect", dest, 1024); err == nil || !strings.Contains(err.Error(), "non-https") {
+	if _, err := fetchHTTP(client(5*time.Second), srv.URL+"/redirect", dest, 1024); err == nil || !strings.Contains(err.Error(), "non-https") {
 		t.Fatalf("redirect to http: err = %v", err)
 	}
-	if err := fetchHTTP(client(5*time.Second), srv.URL+"/missing", dest, 1024); err == nil {
+	if _, err := fetchHTTP(client(5*time.Second), srv.URL+"/missing", dest, 1024); err == nil {
 		t.Fatal("404 accepted")
 	}
 	// Failed downloads leave nothing behind.

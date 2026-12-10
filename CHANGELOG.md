@@ -13,6 +13,18 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `FuzzMatchGlob`, `FuzzParseSources`), with a short fuzz run in CI (#13).
 - `sources.yml` validation: unique, single-segment source names, a known
   `kind`, and a `url` for enabled sources (#16).
+- Rule provenance: `rules/index.json` records, per source, the upstream
+  commit fetched (or the SHA-256 of an `http` download), the rule count and
+  any fetch error, and per rule the commit it came from. `update` prints the
+  short commit per source; `list --sources` shows the full one (#27).
+- `sources.yml` accepts an optional `ref:` (branch, tag or full commit id)
+  to pin a git source (#27).
+- `scan --timeout` (per-file YARA-X timeout, default 60s) and the firmware
+  limits `--extract-timeout`, `--extract-max-size`, `--extract-max-files`
+  (#25).
+- Exit code `3` for `scan`: no matches, but some files could not be read or
+  timed out, so the result is incomplete rather than clean (#26).
+- `FuzzSanitize` fuzz target for CSV and terminal escaping, run in CI.
 
 ### Security
 - Collector skips symlinks and other non-regular files in cloned upstream
@@ -24,6 +36,24 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `--` and are limited to the https transport (CWE-88). `http` sources get a
   2-minute timeout, a 64 MiB size cap, https-only redirects and a fixed file
   name (#24).
+- `scan --firmware` extracts into a fresh directory each run, under a
+  timeout and a size and file-count budget; an image that exceeds them (a
+  decompression bomb) is not scanned, binwalk's process group is killed and
+  the partial extraction removed. binwalk older than 2.3.4 (CVE-2022-4510)
+  is refused, and the extraction dir name can no longer be steered outside
+  `cache/firmware/` by the target's file name (#25).
+- CSV reports prefix cells that begin with `=`, `+`, `-`, `@`, tab or CR
+  with `'` so file names from the scanned target cannot run as spreadsheet
+  formulas (CWE-1236); names printed to the terminal have control and bidi
+  characters escaped (CWE-150) (#26).
+
+### Changed
+- `scan` exits `2` when a `--json` or `--csv` report cannot be created,
+  written or closed, instead of ignoring the error (#26).
+- `update` refreshes a cached clone by fetching the remote HEAD (or `ref:`)
+  and resetting to it; a failed fetch, reset or clean is reported as an
+  error instead of silently keeping stale content, and a clone whose origin
+  no longer matches `sources.yml` is re-cloned (#27).
 
 ### Fixed
 - Rule splitting ignores braces inside text strings, regexes and comments,
