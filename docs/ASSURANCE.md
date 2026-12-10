@@ -40,7 +40,7 @@ the commit that added this file. Report problems privately as described in [SECU
 | # | Entry point | Crosses from | Handled in |
 |---|---|---|---|
 | E1 | `sources.yml` names, kinds, URLs, globs | repository / operator | [`sources.go`](../internal/collector/sources.go) |
-| E2 | `git clone` / `git fetch` of upstream repos (network) | third-party hosts | [`fetch.go`](../internal/collector/fetch.go#L18-L45) |
+| E2 | `git clone` / `git fetch` of upstream repos (network) | third-party hosts | [`fetch.go`](../internal/collector/fetch.go#L51-L81) |
 | E3 | Rule files inside cloned repos (text) | upstream maintainers | [`rules.go`](../internal/collector/rules.go), [`validate.go`](../internal/collector/validate.go) |
 | E4 | Files under the scan target (bytes, names, symlinks) | attacker | [`scan.go`](../internal/engine/scan.go) |
 | E5 | Firmware blob passed to `binwalk`, and what it extracts | attacker | [`firmware.go`](../internal/engine/firmware.go) |
@@ -51,8 +51,8 @@ the commit that added this file. Report problems privately as described in [SECU
 | Principle | How it is applied |
 |---|---|
 | Economy of mechanism | About 1,100 lines of non-test Go in four small packages; parsing and matching are delegated to YARA-X rather than reimplemented. The rule splitter is one linear lexer ([`codeMask`](../internal/collector/rules.go#L118-L143)). |
-| Fail-safe defaults | A rule that does not compile under strict YARA-X is quarantined to `rules/_broken/`, never used ([`collect.go`](../internal/collector/collect.go#L70-L75)); `_broken/` is skipped when compiling for a scan ([`compile.go`](../internal/engine/compile.go#L27-L31)). Unknown source kinds and invalid names are rejected ([`sources.go`](../internal/collector/sources.go#L55-L68)). Oversized files are skipped by default (200 MB, [`scan.go`](../internal/engine/scan.go#L23-L25)). |
-| Complete mediation | Every rule from every source goes through the same split, validate and dedupe path ([`collect.go`](../internal/collector/collect.go#L56-L101)); every scanned file goes through the same walk filter (symlink and size checks, [`scan.go`](../internal/engine/scan.go#L52-L76)). |
+| Fail-safe defaults | A rule that does not compile under strict YARA-X is quarantined to `rules/_broken/`, never used ([`collect.go`](../internal/collector/collect.go#L77-L81)); `_broken/` is skipped when compiling for a scan ([`compile.go`](../internal/engine/compile.go#L27-L31)). Unknown source kinds and invalid names are rejected ([`sources.go`](../internal/collector/sources.go#L53-L79)), and source URLs must be plain `https://` ([`ValidateURL`](../internal/collector/sources.go#L82-L113)). Oversized files are skipped by default (200 MB, [`scan.go`](../internal/engine/scan.go#L23-L25)). |
+| Complete mediation | Every rule from every source goes through the same split, validate and dedupe path ([`collect.go`](../internal/collector/collect.go#L52-L107)); every scanned file goes through the same walk filter (symlink and size checks, [`scan.go`](../internal/engine/scan.go#L52-L76)). |
 | Least privilege | No elevated privileges needed; scan targets are opened read-only ([`scan.go`](../internal/engine/scan.go#L84)). CI runs with `permissions: contents: read` ([`ci.yml`](../.github/workflows/ci.yml)). |
 | Separation of privilege / of duties | `update` and `scan` share nothing but `rules/`, so untrusted network content and untrusted evidence never meet in the same step ([`main.go`](../cmd/icsyara/main.go#L30-L40)). |
 | Least common mechanism | Each scan worker owns its own YARA-X scanner ([`scan.go`](../internal/engine/scan.go#L33-L49)); shared counters are mutex-protected. |
@@ -63,13 +63,14 @@ the commit that added this file. Report problems privately as described in [SECU
 
 | Weakness (CWE / OWASP 2021) | Where it could arise | Countermeasure |
 |---|---|---|
-| CWE-22 Path traversal / A01 | Source names become `cache/<name>` and `rules/<name>`, and `git reset --hard` runs there | Names must be one safe path segment, unique ([`sourceNameRe`](../internal/collector/sources.go#L29-L31), fixed in #17); fuzzed by `FuzzParseSources` ([`fuzz_test.go`](../internal/collector/fuzz_test.go#L97)). Rule names that become file names are limited to `[A-Za-z_]\w*` by [`ruleRe`](../internal/collector/rules.go#L23). |
-| CWE-78 OS command injection / A03 | `git` and `binwalk` subprocesses | Both run through `exec.Command` with an argument vector, never a shell ([`fetch.go`](../internal/collector/fetch.go#L24-L32), [`firmware.go`](../internal/engine/firmware.go#L26-L27)). See residual risk R2 for option injection. |
+| CWE-22 Path traversal / A01 | Source names become `cache/<name>` and `rules/<name>`, and `git reset --hard` runs there | Names must be one safe path segment, unique ([`sourceNameRe`](../internal/collector/sources.go#L29-L31), fixed in #17); fuzzed by `FuzzParseSources` ([`fuzz_test.go`](../internal/collector/fuzz_test.go#L98)). Rule names that become file names are limited to `[A-Za-z_]\w*` by [`ruleRe`](../internal/collector/rules.go#L23). |
+| CWE-78 OS command injection / A03 | `git` and `binwalk` subprocesses | Both run through `exec.Command` with an argument vector, never a shell ([`fetch.go`](../internal/collector/fetch.go#L25-L49), [`firmware.go`](../internal/engine/firmware.go#L26-L27)). |
+| CWE-88 Argument injection / A03 | `sources.yml` URLs passed to `git clone` | `ValidateURL` rejects anything but `https://host/...` (leading `-`, other schemes, credentials, whitespace and control characters) when `sources.yml` is parsed and again in `Fetch`; every git call ends options with `--` and runs with `protocol.allow=never`, `protocol.https.allow=always` and `GIT_ALLOW_PROTOCOL=https` ([`fetch.go`](../internal/collector/fetch.go#L25-L49), fixed in #24); fuzzed by `FuzzParseSources`. |
 | CWE-94 / CWE-98 Code or file inclusion via rules | A malicious rule could try `include "/etc/..."` to read local files at compile time | `SplitRules` extracts only `rule` blocks and `import` lines, so `include` directives are dropped before validation ([`rules.go`](../internal/collector/rules.go#L87-L111)). YARA-X itself is memory-safe Rust. |
 | CWE-20 Improper input validation / A03 | Rule text from 17 repos | Each rule compiled in isolation with YARA-X before use ([`validate.go`](../internal/collector/validate.go)); splitter lexes strings, regexes and comments so braces inside literals do not mis-split rules; fuzzed by `FuzzSplitRules`. |
 | CWE-1333 / CWE-407 Algorithmic complexity | Glob patterns in `sources.yml` | `matchGlob` is a linear dynamic programme after the fuzzer found exponential blow-up ([`rules.go`](../internal/collector/rules.go#L182-L215)); fuzzed by `FuzzMatchGlob`. |
-| CWE-59 Link following | Symlinks in the scan target or in a binwalk extraction pointing outside it | Scan walk skips symlinks and `WalkDir` never descends into symlinked directories ([`scan.go`](../internal/engine/scan.go#L59)). **Not** applied in the collector: see R1. |
-| CWE-400 / CWE-409 Resource exhaustion, archive bombs | Huge files, decompression bombs | Per-file size cap before reading ([`scan.go`](../internal/engine/scan.go#L69-L74)); bounded worker pool (4). Extraction size is not capped: see R4. |
+| CWE-59 Link following | Symlinks in the scan target or in a binwalk extraction pointing outside it | Scan walk skips symlinks and `WalkDir` never descends into symlinked directories ([`scan.go`](../internal/engine/scan.go#L59)). The collector keeps only regular files whose resolved path stays inside the clone, and reports skipped entries ([`selectFiles`](../internal/collector/collect.go#L162-L232), fixed in #23). |
+| CWE-400 / CWE-409 Resource exhaustion, archive bombs | Huge files, decompression bombs | Per-file size cap before reading ([`scan.go`](../internal/engine/scan.go#L69-L74)); bounded worker pool (4). `http` sources have a client timeout and a 64 MiB download cap ([`fetch.go`](../internal/collector/fetch.go#L19-L23)). Extraction size is not capped: see R4. |
 | CWE-362 Data races | Concurrent scanning | Results and stats are appended under a mutex; scanners are per-goroutine; `go test` covers `ScanTree`. |
 | A06 Vulnerable and outdated components | Go modules, YARA-X, Actions | Dependabot for `gomod` and `github-actions` ([`dependabot.yml`](../.github/dependabot.yml)); YARA-X C API built in CI from a pinned tag with `--locked`; Actions pinned by commit SHA. |
 | A08 Software and data integrity | Upstream rules change without review | Every rule is re-validated and its upstream licence recorded per rule in `index.json`; body hashes dedupe and make changes diffable. Content is not pinned: see R3. |
@@ -81,20 +82,27 @@ Dependabot, secret scanning with push protection, and OpenSSF Scorecard.
 
 ## 5. Known gaps and residual risks
 
-These are real, open gaps found while writing this document. R1 to R6 are tracked as GitHub issues #23 to #27.
+These are real gaps found while writing this document. R1 to R6 are tracked as GitHub issues #23 to #27; R1 and R2 are fixed.
 
-- **R1. Collector follows symlinks in upstream repositories (CWE-59).** ([#23](https://github.com/carbon-evolution/ics-yara-scanner/issues/23)) `selectFiles` accepts any non-directory entry
-  whose path matches the globs, and `os.ReadFile` follows symlinks
-  ([`collect.go`](../internal/collector/collect.go#L165-L177)). A compromised upstream repo could commit
-  `yara/x.yar -> ~/some/local/file`; its content would be read and, if it parses as a rule, copied into `rules/` or
-  `rules/_broken/`. Impact is limited (the file must look like YARA), but the boundary is crossed.
-- **R2. `sources.yml` URLs are not validated.** ([#24](https://github.com/carbon-evolution/ics-yara-scanner/issues/24)) Any string is accepted as a URL and passed to `git clone` without a
-  `--` separator, so a value beginning with `-` would be parsed as a git option (CWE-88), and `file://` or other
-  transports are allowed ([`sources.go`](../internal/collector/sources.go#L66), [`fetch.go`](../internal/collector/fetch.go#L32)).
-  `http` sources use `http.Get` with no timeout and no size limit ([`fetch.go`](../internal/collector/fetch.go#L47-L62)).
-  Mitigation today: `sources.yml` changes arrive by reviewed pull request, and no shipped source uses `kind: http`.
+- **R1. Fixed: collector followed symlinks in upstream repositories (CWE-59).** ([#23](https://github.com/carbon-evolution/ics-yara-scanner/issues/23))
+  `selectFiles` used to accept any non-directory entry matching the globs, and `os.ReadFile` followed symlinks, so a
+  compromised upstream repo could commit `yara/x.yar -> ~/some/local/file`. It now keeps only regular files whose
+  `EvalSymlinks` path stays inside the clone; matching symlinks and other non-regular entries are skipped, counted in
+  `Result.Skipped` and listed at the end of `update` ([`collect.go`](../internal/collector/collect.go#L162-L232)).
+  Tests: `TestSelectFilesSkipsSymlinks` (file and directory links out of the clone, relative and absolute).
+  Remaining: a local attacker who can swap a file for a symlink between the walk and the read (TOCTOU) is out of
+  scope, as they already control the work directory.
+- **R2. Fixed: `sources.yml` URLs were not validated.** ([#24](https://github.com/carbon-evolution/ics-yara-scanner/issues/24))
+  `ParseSources` now calls `ValidateURL` on every url (enabled or not): `https://` with a host only, no leading `-`,
+  no credentials, no whitespace, control or non-ASCII characters ([`sources.go`](../internal/collector/sources.go#L82-L113)).
+  `Fetch` re-validates, puts `--` before the url and directory in every git call, and restricts git to the https
+  transport. `http` sources use a client with a 2-minute timeout, refuse redirects to non-https, cap the body at
+  64 MiB with `io.LimitReader` (oversized downloads fail with a clear error and leave no file) and are saved under a
+  fixed name (`download.yar`) ([`fetch.go`](../internal/collector/fetch.go#L83-L144)). Tests: `TestValidateURL`,
+  `TestGitCloneOptionInjectionInert`, `TestFetchHTTP`, and `FuzzParseSources` now asserts every accepted url is
+  https with a host and never starts with `-`.
 - **R3. Upstream content is not pinned.** ([#27](https://github.com/carbon-evolution/ics-yara-scanner/issues/27)) Each `update` takes the default branch head of every source; a failed
-  `git reset --hard origin/HEAD` is ignored and leaves stale content ([`fetch.go`](../internal/collector/fetch.go#L28-L29)).
+  `git reset --hard origin/HEAD` is ignored and leaves stale content ([`fetch.go`](../internal/collector/fetch.go#L64-L67)).
   YARA-X validation stops malformed rules but cannot detect a well-formed rule written to cause false negatives or
   floods of false positives.
 - **R4. Firmware extraction has no resource limits.** ([#25](https://github.com/carbon-evolution/ics-yara-scanner/issues/25)) `binwalk` runs with no time, size or file-count limit, so an

@@ -14,6 +14,17 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `sources.yml` validation: unique, single-segment source names, a known
   `kind`, and a `url` for enabled sources (#16).
 
+### Security
+- Collector skips symlinks and other non-regular files in cloned upstream
+  repositories and only reads files that resolve inside the clone, so a
+  compromised rule repo can no longer make `update` read local files
+  (CWE-59). Skipped entries are counted and listed after `update` (#23).
+- `sources.yml` URLs must be `https://` with a host and no credentials,
+  leading `-`, whitespace or control characters; git calls end options with
+  `--` and are limited to the https transport (CWE-88). `http` sources get a
+  2-minute timeout, a 64 MiB size cap, https-only redirects and a fixed file
+  name (#24).
+
 ### Fixed
 - Rule splitting ignores braces inside text strings, regexes and comments,
   and skips commented-out rules. Previously 138 of 2,888 upstream rule files

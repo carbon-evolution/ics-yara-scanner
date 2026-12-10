@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -102,6 +103,10 @@ func FuzzParseSources(f *testing.F) {
 		"sources:\n  - name: ../../etc\n    kind: git\n    url: u\n",
 		"sources:\n  - name: a\n    kind: git\n  - name: a\n    kind: git\n",
 		"sources:\n  - name: \"\"\n    kind: ftp\n",
+		"sources:\n  - name: a\n    kind: git\n    url: --upload-pack=touch /tmp/x\n",
+		"sources:\n  - name: a\n    kind: git\n    url: file:///etc\n",
+		"sources:\n  - name: a\n    kind: http\n    url: https://u:p@example.org/x.yar\n",
+		"sources:\n  - name: a\n    kind: git\n    url: \"https://example.org/a\\tb\"\n",
 		"sources: [",
 		"",
 	} {
@@ -128,6 +133,25 @@ func FuzzParseSources(f *testing.F) {
 			}
 			if s.Enabled && s.URL == "" {
 				t.Fatalf("enabled source %q without url accepted", s.Name)
+			}
+			if s.URL == "" {
+				continue
+			}
+			// Accepted urls are https with a host, carry no credentials and
+			// can never be read as a git option.
+			if strings.HasPrefix(s.URL, "-") {
+				t.Fatalf("source %q: url starting with '-' accepted: %q", s.Name, s.URL)
+			}
+			u, err := url.Parse(s.URL)
+			if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+				t.Fatalf("source %q: non-https or hostless url accepted: %q", s.Name, s.URL)
+			}
+			if strings.IndexFunc(s.URL, func(r rune) bool { return r <= ' ' || r >= 0x7f }) >= 0 {
+				t.Fatalf("source %q: url with space/control/non-ASCII accepted: %q", s.Name, s.URL)
+			}
+			args := gitCloneArgs(s.URL, filepath.Join(root, s.Name))
+			if args[len(args)-3] != "--" {
+				t.Fatalf("git clone args lack -- before url: %q", args)
 			}
 		}
 	})

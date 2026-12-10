@@ -19,6 +19,7 @@ type Result struct {
 	Index      *index.Index
 	Broken     int
 	Duplicates int
+	Skipped    int      // matching entries skipped as symlinks / non-regular files
 	Errors     []string // non-fatal source-level errors (e.g. clone failed)
 }
 
@@ -48,10 +49,14 @@ func Collect(srcs []Source, work string) (*Result, error) {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", s.Name, firstLine(err.Error())))
 			continue
 		}
-		files, err := selectFiles(dir, s.Paths)
+		files, skipped, err := selectFiles(dir, s.Paths)
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: walk: %v", s.Name, err))
 			continue
+		}
+		res.Skipped += len(skipped)
+		for _, sk := range skipped {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: skipped %s", s.Name, sk))
 		}
 		for _, fp := range files {
 			raw, err := os.ReadFile(fp)
@@ -155,28 +160,75 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
-// selectFiles returns files under dir matching any of the glob patterns.
-// Patterns support "**" as "any depth" via a simple prefix walk.
-func selectFiles(dir string, patterns []string) ([]string, error) {
+// selectFiles returns regular files under dir matching any of the glob
+// patterns. Patterns support "**" as "any depth" (see matchGlob).
+//
+// dir is a clone of an untrusted repository, so a matching entry is kept only
+// if it is a regular file and its resolved path stays inside dir: symlinks,
+// devices and the like are skipped and reported in skipped as
+// "<rel>: <reason>" (CWE-59, issue #23). WalkDir does not descend into
+// symlinked directories.
+func selectFiles(dir string, patterns []string) (files, skipped []string, err error) {
 	if len(patterns) == 0 {
 		patterns = []string{"**/*.yar", "**/*.yara"}
 	}
-	var out []string
-	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	root, err = filepath.Abs(root)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Walk the resolved root: WalkDir does not descend into a root that is
+	// itself a symlink. Returned paths keep the caller's dir prefix.
+	err = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
-		rel, _ := filepath.Rel(dir, p)
+		rel, _ := filepath.Rel(root, p)
 		rel = filepath.ToSlash(rel)
+		matched := false
 		for _, pat := range patterns {
 			if matchGlob(pat, rel) {
-				out = append(out, p)
-				return nil
+				matched = true
+				break
 			}
 		}
+		if !matched {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
+			skipped = append(skipped, rel+": symlink")
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			skipped = append(skipped, rel+": not a regular file")
+			return nil
+		}
+		if !insideRoot(root, p) {
+			skipped = append(skipped, rel+": resolves outside the source checkout")
+			return nil
+		}
+		files = append(files, filepath.Join(dir, filepath.FromSlash(rel)))
 		return nil
 	})
-	return out, err
+	return files, skipped, err
+}
+
+// insideRoot reports whether p, with every symlink resolved, lies under root
+// (itself already resolved and absolute).
+func insideRoot(root, p string) bool {
+	real, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return false
+	}
+	real, err = filepath.Abs(real)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(root, real)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
 }
 
 // matchGlob matches a slash-separated relative path against a pattern,

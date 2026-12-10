@@ -52,8 +52,8 @@ func cmdUpdate(args []string, work string) int {
 		fmt.Fprintf(os.Stderr, "update: %v\n", err)
 		return 2
 	}
-	fmt.Printf("\nindexed %d unique rules  (%d duplicates merged, %d quarantined)\n",
-		len(res.Index.Rules), res.Duplicates, res.Broken)
+	fmt.Printf("\nindexed %d unique rules  (%d duplicates merged, %d quarantined, %d unsafe files skipped)\n",
+		len(res.Index.Rules), res.Duplicates, res.Broken, res.Skipped)
 	if len(res.Errors) > 0 {
 		fmt.Fprintf(os.Stderr, "\n%d source(s) had problems:\n", len(res.Errors))
 		for _, e := range res.Errors {
