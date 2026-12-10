@@ -124,6 +124,27 @@ func TestExtractFirmwareFreshDirAndFailure(t *testing.T) {
 	}
 }
 
+// A blob whose relative name starts with '-' reaches binwalk as an
+// absolute path, never as an option.
+func TestExtractFirmwareDashName(t *testing.T) {
+	blob, cache := withFakeBinwalk(t, "ok")
+	dir := filepath.Dir(blob)
+	if err := os.Rename(blob, filepath.Join(dir, "-rf.bin")); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	out, err := ExtractFirmware("-rf.bin", filepath.Join(cache, "x"), ExtractLimits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !filepath.IsAbs(out) {
+		t.Fatalf("extraction dir %q not absolute", out)
+	}
+	if _, err := os.Stat(filepath.Join(out, "fw.extracted", "a.bin")); err != nil {
+		t.Fatalf("extraction missing: %v", err)
+	}
+}
+
 // Links in an extraction that point outside it (CVE-2022-4510 style
 // traversal, or a symlink carried in a squashfs) are never scanned.
 func TestExtractedLinksOutsideNotScanned(t *testing.T) {

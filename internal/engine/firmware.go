@@ -93,6 +93,15 @@ func ExtractFirmware(blob, outDir string, lim ExtractLimits) (string, error) {
 	if err := checkBinwalkVersion(); err != nil {
 		return "", err
 	}
+	var err error
+	// Absolute paths start with '/', so neither can be read as a binwalk
+	// option (binwalk 2.x does not accept "--" to end options).
+	if blob, err = filepath.Abs(blob); err != nil {
+		return "", err
+	}
+	if outDir, err = filepath.Abs(outDir); err != nil {
+		return "", err
+	}
 	st, err := os.Stat(blob)
 	if err != nil {
 		return "", err
@@ -110,9 +119,9 @@ func ExtractFirmware(blob, outDir string, lim ExtractLimits) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), lim.Timeout)
 	defer cancel()
 	// binwalk 2.x and 3.x: --extract carves known signatures, --directory
-	// sets the output root, --quiet suppresses the table. "--" stops a blob
-	// path beginning with '-' from being read as an option.
-	cmd := exec.CommandContext(ctx, "binwalk", "--extract", "--quiet", "--directory", outDir, "--", blob)
+	// sets the output root, --quiet suppresses the table. Both paths are
+	// absolute (see above), so they cannot be read as options.
+	cmd := exec.CommandContext(ctx, "binwalk", "--extract", "--quiet", "--directory", outDir, blob)
 	killGroup(cmd)
 	cmd.WaitDelay = 5 * time.Second // do not hang on pipes held by killed helpers
 
