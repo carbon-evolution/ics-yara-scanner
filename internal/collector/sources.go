@@ -5,8 +5,11 @@ package collector
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"regexp"
+	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
@@ -45,7 +48,8 @@ func LoadSources(path string) ([]Source, error) {
 
 // ParseSources parses and validates sources.yml content. Every source needs
 // a unique name that is a single safe path segment and a kind of "git" or
-// "http"; enabled sources also need a url.
+// "http"; enabled sources also need a url, and any url given must pass
+// ValidateURL.
 func ParseSources(b []byte) ([]Source, error) {
 	var f sourcesFile
 	if err := yaml.Unmarshal(b, &f); err != nil {
@@ -66,8 +70,46 @@ func ParseSources(b []byte) ([]Source, error) {
 		if s.Enabled && s.URL == "" {
 			return nil, fmt.Errorf("source %q: enabled but has no url", s.Name)
 		}
+		if s.URL != "" {
+			if err := ValidateURL(s.URL); err != nil {
+				return nil, fmt.Errorf("source %q: %w", s.Name, err)
+			}
+		}
 	}
 	return f.Sources, nil
+}
+
+// ValidateURL accepts only plain https://host/... URLs. The url is passed to
+// git and to the HTTP client, so a leading '-' (read by git as an option,
+// CWE-88), other transports (file://, ssh://, ext::), embedded credentials,
+// whitespace and control characters are all rejected (issue #24).
+func ValidateURL(raw string) error {
+	if raw == "" {
+		return fmt.Errorf("invalid url: empty")
+	}
+	if strings.HasPrefix(raw, "-") {
+		return fmt.Errorf("invalid url %q: must not start with '-'", raw)
+	}
+	for _, r := range raw {
+		if r > unicode.MaxASCII || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return fmt.Errorf("invalid url %q: whitespace, control or non-ASCII character", raw)
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid url %q: %v", raw, err)
+	}
+	if u.Scheme != "https" || !strings.HasPrefix(raw, "https://") {
+		return fmt.Errorf("invalid url %q: scheme must be https", raw)
+	}
+	if u.Opaque != "" || u.User != nil {
+		return fmt.Errorf("invalid url %q: credentials or opaque form not allowed", raw)
+	}
+	host := u.Hostname()
+	if host == "" || strings.HasPrefix(host, "-") {
+		return fmt.Errorf("invalid url %q: missing or invalid host", raw)
+	}
+	return nil
 }
 
 // Enabled returns only sources with enabled: true.
