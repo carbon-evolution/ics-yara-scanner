@@ -5,8 +5,10 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
@@ -14,7 +16,19 @@ import (
 	"github.com/carbon-evolution/ics-yara-scanner/internal/collector"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/engine"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/index"
+	"github.com/carbon-evolution/ics-yara-scanner/internal/sanitize"
 )
+
+// Exit codes for scan (issue #26). Documented in README.md.
+const (
+	exitClean      = 0 // every file scanned, no matches
+	exitMatches    = 1 // at least one match
+	exitError      = 2 // usage, rules, extraction or report-writing error
+	exitIncomplete = 3 // no matches, but some files could not be scanned
+)
+
+// term escapes attacker-controlled text for the terminal (CWE-150).
+var term = sanitize.Terminal
 
 func main() {
 	wd, _ := os.Getwd()
@@ -52,15 +66,34 @@ func cmdUpdate(args []string, work string) int {
 		fmt.Fprintf(os.Stderr, "update: %v\n", err)
 		return 2
 	}
+	fmt.Println()
+	for _, s := range res.Index.Sources {
+		fmt.Printf("  %-28s %-14s %6d rules\n", s.Name, revision(s), s.Rules)
+	}
 	fmt.Printf("\nindexed %d unique rules  (%d duplicates merged, %d quarantined, %d unsafe files skipped)\n",
 		len(res.Index.Rules), res.Duplicates, res.Broken, res.Skipped)
+	fmt.Println("upstream commits recorded in rules/index.json")
 	if len(res.Errors) > 0 {
 		fmt.Fprintf(os.Stderr, "\n%d source(s) had problems:\n", len(res.Errors))
 		for _, e := range res.Errors {
-			fmt.Fprintf(os.Stderr, "  - %s\n", e)
+			fmt.Fprintf(os.Stderr, "  - %s\n", term(e))
 		}
 	}
 	return 0
+}
+
+// revision is a short label for what was fetched from a source: the commit
+// (12 hex digits), "sha256:" plus 12 digits for http, or FAILED.
+func revision(s index.Source) string {
+	switch {
+	case s.Error != "":
+		return "FAILED"
+	case s.Commit != "":
+		return s.Commit[:min(12, len(s.Commit))]
+	case s.ContentSHA256 != "":
+		return "sha256:" + s.ContentSHA256[:min(12, len(s.ContentSHA256))]
+	}
+	return "-"
 }
 
 func cmdList(args []string, work string) int {
@@ -75,7 +108,15 @@ func cmdList(args []string, work string) int {
 		fmt.Fprintf(os.Stderr, "no index; run 'icsyara update' first: %v\n", err)
 		return 2
 	}
+	if *bySource && len(idx.Sources) > 0 {
+		for _, s := range idx.Sources {
+			fmt.Printf("%6d  %-28s %s\n", s.Rules, s.Name, revisionLong(s))
+		}
+		fmt.Printf("\n%d rules across %d sources (index generated %s)\n", len(idx.Rules), len(idx.Sources), idx.GeneratedAt)
+		return 0
+	}
 	if *bySource {
+		// index.json written before provenance was recorded.
 		counts := map[string]int{}
 		for _, r := range idx.Rules {
 			counts[r.Source]++
@@ -107,12 +148,32 @@ func cmdList(args []string, work string) int {
 	return 0
 }
 
+// revisionLong is the full recorded revision of a source for list --sources.
+func revisionLong(s index.Source) string {
+	switch {
+	case s.Error != "":
+		return "FAILED: " + term(s.Error)
+	case s.Commit != "":
+		if s.Ref != "" {
+			return s.Commit + " (ref " + term(s.Ref) + ")"
+		}
+		return s.Commit
+	case s.ContentSHA256 != "":
+		return "sha256:" + s.ContentSHA256
+	}
+	return "-"
+}
+
 func cmdScan(args []string, work string) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
-	firmware := fs.Bool("firmware", false, "extract target with binwalk before scanning")
+	firmware := fs.Bool("firmware", false, "extract target with binwalk (2.3.4+) before scanning")
 	jsonOut := fs.String("json", "", "write findings JSON to file")
 	csvOut := fs.String("csv", "", "write findings CSV to file")
 	maxSize := fs.Int64("max-size", 200, "skip files larger than N MB")
+	timeout := fs.Duration("timeout", engine.DefaultScanTimeout, "per-file scan timeout (e.g. 30s, 2m)")
+	exTimeout := fs.Duration("extract-timeout", engine.DefaultExtractTimeout, "--firmware: binwalk time limit")
+	exMaxSize := fs.Int64("extract-max-size", engine.DefaultExtractMaxBytes>>20, "--firmware: max total MB extracted")
+	exMaxFiles := fs.Int("extract-max-files", engine.DefaultExtractMaxFiles, "--firmware: max files extracted")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -132,44 +193,75 @@ func cmdScan(args []string, work string) int {
 
 	scanRoot := target
 	if *firmware {
-		extractRoot := filepath.Join(work, "cache", "firmware", filepath.Base(target))
-		dir, err := engine.ExtractFirmware(target, extractRoot)
+		outDir := engine.FirmwareDir(filepath.Join(work, "cache", "firmware"), target)
+		dir, err := engine.ExtractFirmware(target, outDir, engine.ExtractLimits{
+			Timeout:  *exTimeout,
+			MaxBytes: *exMaxSize << 20,
+			MaxFiles: *exMaxFiles,
+		})
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "%v\n", err)
-			return 2
+			if errors.Is(err, engine.ErrExtractLimit) {
+				fmt.Fprintf(os.Stderr, "firmware not scanned: %v (partial extraction removed; raise the --extract-* limits if the image is trusted)\n", term(err.Error()))
+			} else {
+				fmt.Fprintf(os.Stderr, "%s\n", term(err.Error()))
+			}
+			return exitError
 		}
 		scanRoot = dir
-		fmt.Fprintf(os.Stderr, "extracted firmware to %s\n", dir)
+		fmt.Fprintf(os.Stderr, "extracted firmware to %s\n", term(dir))
 	}
 
 	findings, stats, err := engine.ScanTree(rules, scanRoot,
-		engine.Options{MaxSizeBytes: *maxSize << 20})
+		engine.Options{MaxSizeBytes: *maxSize << 20, Timeout: *timeout})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "scan: %v\n", err)
-		return 2
+		fmt.Fprintf(os.Stderr, "scan: %s\n", term(err.Error()))
+		return exitError
 	}
 
 	for _, f := range findings {
-		fmt.Printf("MATCH  %-32s %s\n", f.Rule, f.File)
+		fmt.Printf("MATCH  %-32s %s\n", term(f.Rule), term(f.File))
 	}
-	fmt.Printf("\nscanned=%d skipped=%d errors=%d matches=%d\n",
-		stats.Scanned, stats.Skipped, stats.Errors, len(findings))
+	fmt.Printf("\nscanned=%d skipped=%d errors=%d timeouts=%d matches=%d\n",
+		stats.Scanned, stats.Skipped, stats.Errors, stats.Timeouts, len(findings))
 
 	if *jsonOut != "" {
-		if f, err := os.Create(*jsonOut); err == nil {
-			engine.WriteJSON(f, findings)
-			f.Close()
+		if err := writeReport(*jsonOut, func(w io.Writer) error { return engine.WriteJSON(w, findings) }); err != nil {
+			fmt.Fprintf(os.Stderr, "writing JSON report: %s\n", term(err.Error()))
+			return exitError
 		}
 	}
 	if *csvOut != "" {
-		if f, err := os.Create(*csvOut); err == nil {
-			engine.WriteCSV(f, findings)
-			f.Close()
+		if err := writeReport(*csvOut, func(w io.Writer) error { return engine.WriteCSV(w, findings) }); err != nil {
+			fmt.Fprintf(os.Stderr, "writing CSV report: %s\n", term(err.Error()))
+			return exitError
 		}
 	}
 
-	if len(findings) > 0 {
-		return 1
+	if stats.Incomplete() {
+		fmt.Fprintf(os.Stderr, "warning: scan incomplete: %d file(s) could not be read or scanned and %d timed out\n",
+			stats.Errors, stats.Timeouts)
 	}
-	return 0
+	switch {
+	case len(findings) > 0:
+		return exitMatches
+	case stats.Incomplete():
+		return exitIncomplete
+	}
+	return exitClean
+}
+
+// writeReport creates path, writes it with fn and closes it, returning the
+// first error from any step, so a failed report is never mistaken for a
+// written one.
+func writeReport(path string, fn func(io.Writer) error) (err error) {
+	f, err := os.Create(path)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	return fn(f)
 }

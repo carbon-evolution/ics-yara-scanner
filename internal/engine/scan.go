@@ -6,22 +6,33 @@ package engine
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	yara_x "github.com/VirusTotal/yara-x/go"
 )
 
+// DefaultScanTimeout is the per-file YARA-X timeout when Options.Timeout is
+// zero (issue #25).
+const DefaultScanTimeout = 60 * time.Second
+
 // ScanTree walks root and scans every regular file under the size cap,
 // using a bounded pool of workers, each with its own Scanner (YARA-X
-// scanners are not safe for concurrent use).
+// scanners are not safe for concurrent use). Each file is scanned under
+// opt.Timeout; a file that hits it is counted in Stats.Timeouts and its
+// partial matches are dropped.
 func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, error) {
 	if opt.Workers <= 0 {
 		opt.Workers = 4
 	}
 	if opt.MaxSizeBytes <= 0 {
 		opt.MaxSizeBytes = 200 << 20
+	}
+	if opt.Timeout <= 0 {
+		opt.Timeout = DefaultScanTimeout
 	}
 
 	paths := make(chan string)
@@ -35,10 +46,14 @@ func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, 
 		go func() {
 			defer wg.Done()
 			sc := yara_x.NewScanner(rules)
+			defer sc.Destroy()
+			sc.SetTimeout(opt.Timeout)
 			for p := range paths {
 				fs, err := scanFile(sc, p)
 				mu.Lock()
-				if err != nil {
+				if errors.Is(err, yara_x.ErrTimeout) {
+					stats.Timeouts++
+				} else if err != nil {
 					stats.Errors++
 				} else {
 					stats.Scanned++

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func testRulesDir(t *testing.T) string {
@@ -59,5 +60,30 @@ func TestScanTreeFindsMatchAndSkipsLarge(t *testing.T) {
 	}
 	if stats.Skipped < 1 {
 		t.Fatalf("oversized file should be counted skipped: %+v", stats)
+	}
+}
+
+// Issue #25: a pathological rule/file pair stops at the per-file timeout and
+// is counted, not silently dropped or left running.
+func TestScanTreeTimeout(t *testing.T) {
+	d := t.TempDir()
+	os.WriteFile(filepath.Join(d, "slow.yar"), []byte(`rule Slow { condition:
+		for all i in (0..filesize) : ( for all j in (0..filesize) : ( uint8(i) != uint8(j) or true ) ) }`), 0o644)
+	rules, _, err := CompileDir(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := t.TempDir()
+	os.WriteFile(filepath.Join(target, "big.bin"), make([]byte, 200_000), 0o644)
+	start := time.Now()
+	findings, stats, err := ScanTree(rules, target, Options{Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Timeouts != 1 || stats.Scanned != 0 || len(findings) != 0 || !stats.Incomplete() {
+		t.Fatalf("stats = %+v findings = %d", stats, len(findings))
+	}
+	if el := time.Since(start); el > 10*time.Second {
+		t.Fatalf("timeout not enforced: %v", el)
 	}
 }

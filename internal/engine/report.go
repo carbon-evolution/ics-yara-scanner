@@ -8,6 +8,9 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"time"
+
+	"github.com/carbon-evolution/ics-yara-scanner/internal/sanitize"
 )
 
 // Finding is one rule match on one file.
@@ -22,14 +25,20 @@ type Finding struct {
 type Options struct {
 	MaxSizeBytes int64
 	Workers      int
+	Timeout      time.Duration // per-file YARA-X timeout; 0 means DefaultScanTimeout
 }
 
 // Stats summarizes a scan run.
 type Stats struct {
-	Scanned int
-	Skipped int
-	Errors  int
+	Scanned  int
+	Skipped  int // larger than the size cap; not scanned
+	Errors   int // could not be read or scanned
+	Timeouts int // scan stopped at the per-file timeout
 }
+
+// Incomplete reports whether some files could not be fully scanned, so an
+// empty result must not be read as "clean".
+func (s Stats) Incomplete() bool { return s.Errors > 0 || s.Timeouts > 0 }
 
 // WriteJSON writes findings as a JSON array.
 func WriteJSON(w io.Writer, fs []Finding) error {
@@ -38,14 +47,21 @@ func WriteJSON(w io.Writer, fs []Finding) error {
 	return enc.Encode(fs)
 }
 
-// WriteCSV writes findings as CSV with a header row.
+// WriteCSV writes findings as CSV with a header row. Every cell goes through
+// sanitize.CSVCell, so a file name such as "=HYPERLINK(...)" from the scanned
+// target is stored as text, not run as a spreadsheet formula (CWE-1236).
 func WriteCSV(w io.Writer, fs []Finding) error {
 	cw := csv.NewWriter(w)
 	if err := cw.Write([]string{"rule", "file", "strings", "sha256"}); err != nil {
 		return err
 	}
 	for _, f := range fs {
-		if err := cw.Write([]string{f.Rule, f.File, strings.Join(f.Strings, "|"), f.SHA256}); err != nil {
+		if err := cw.Write([]string{
+			sanitize.CSVCell(f.Rule),
+			sanitize.CSVCell(f.File),
+			sanitize.CSVCell(strings.Join(f.Strings, "|")),
+			sanitize.CSVCell(f.SHA256),
+		}); err != nil {
 			return err
 		}
 	}

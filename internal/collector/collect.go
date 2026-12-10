@@ -9,6 +9,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/carbon-evolution/ics-yara-scanner/internal/attack"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/index"
@@ -22,6 +23,9 @@ type Result struct {
 	Skipped    int      // matching entries skipped as symlinks / non-regular files
 	Errors     []string // non-fatal source-level errors (e.g. clone failed)
 }
+
+// fetchSource is Fetch; a variable so tests can run Collect offline.
+var fetchSource = Fetch
 
 // Collect runs the full pipeline and writes rules/ + index.json under work.
 // Source-level failures (a repo that will not clone) are recorded in
@@ -38,20 +42,29 @@ func Collect(srcs []Source, work string) (*Result, error) {
 	}
 
 	mapper := attack.NewMapper()
-	res := &Result{Index: &index.Index{}}
+	res := &Result{Index: &index.Index{GeneratedAt: time.Now().UTC().Format(time.RFC3339)}}
 	idx := res.Index
 	byHash := map[string]int{}     // rule body hash -> position in idx.Rules
 	usedNames := map[string]bool{} // dest path guard for name collisions
 
 	for _, s := range Enabled(srcs) {
-		dir, err := Fetch(s, cache)
+		prov := index.Source{Name: s.Name, Kind: s.Kind, URL: s.URL, Ref: s.Ref}
+		got, err := fetchSource(s, cache)
 		if err != nil {
-			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", s.Name, firstLine(err.Error())))
+			msg := firstLine(err.Error())
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", s.Name, msg))
+			prov.Error = msg
+			idx.Sources = append(idx.Sources, prov)
 			continue
 		}
+		prov.Commit, prov.ContentSHA256 = got.Commit, got.ContentSHA256
+		dir := got.Dir
+		before := len(idx.Rules)
 		files, skipped, err := selectFiles(dir, s.Paths)
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: walk: %v", s.Name, err))
+			prov.Error = "walk: " + firstLine(err.Error())
+			idx.Sources = append(idx.Sources, prov)
 			continue
 		}
 		res.Skipped += len(skipped)
@@ -101,10 +114,13 @@ func Collect(srcs []Source, work string) (*Result, error) {
 					License:  s.License,
 					Attack:   mapper.ForFamily(fam),
 					BodyHash: h,
+					Commit:   got.Commit,
 				})
 				byHash[h] = len(idx.Rules) - 1
 			}
 		}
+		prov.Rules = len(idx.Rules) - before
+		idx.Sources = append(idx.Sources, prov)
 	}
 
 	if err := idx.Save(filepath.Join(rulesDir, "index.json")); err != nil {

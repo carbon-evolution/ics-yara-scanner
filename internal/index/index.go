@@ -20,12 +20,28 @@ type Rule struct {
 	License    string   `json:"license,omitempty"`
 	Attack     []string `json:"attack,omitempty"`
 	BodyHash   string   `json:"body_hash"`
+	Commit     string   `json:"commit,omitempty"`     // upstream commit the rule was read from (git sources)
 	Duplicates []string `json:"duplicates,omitempty"` // sources also carrying this rule
+}
+
+// Source records where one source's rules came from in this update, so a
+// rule set can be reproduced and audited later (issue #27).
+type Source struct {
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	URL           string `json:"url"`
+	Ref           string `json:"ref,omitempty"`            // pinned ref from sources.yml, if any
+	Commit        string `json:"commit,omitempty"`         // git: full commit id fetched
+	ContentSHA256 string `json:"content_sha256,omitempty"` // http: SHA-256 of the download
+	Rules         int    `json:"rules"`                    // unique rules indexed from this source
+	Error         string `json:"error,omitempty"`          // fetch failed: no rules used from this source
 }
 
 // Index is the whole inventory.
 type Index struct {
-	Rules []Rule `json:"rules"`
+	GeneratedAt string   `json:"generated_at,omitempty"` // RFC 3339, UTC
+	Sources     []Source `json:"sources,omitempty"`
+	Rules       []Rule   `json:"rules"`
 }
 
 // Save writes the index as pretty JSON.
