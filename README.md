@@ -38,6 +38,16 @@ The **collector** (`icsyara update`) builds the rule set; the **engine**
 (`icsyara scan`) uses it. They share nothing but the `rules/` directory, so
 you refresh rules on one schedule and scan on another.
 
+### Network diagram
+
+![icsyara network diagram: GitHub rule repos, the update, list and scan commands, rule files, index, YARA-X, binwalk, scan targets and reports](docs/img/network-diagram.png)
+
+icsyara is a command-line tool and opens no ports. Only `icsyara update` uses the internet: it clones the rule
+repositories, checks each rule with YARA-X, and writes the rule files and `rules/index.json`. `icsyara list` reads the
+index; `icsyara scan` reads the rule files and scans a folder, or a firmware image unpacked by `binwalk`. ATT&CK for ICS
+technique IDs are stored in the index and are not shown in scan reports yet
+([#36](https://github.com/carbon-evolution/ics-yara-scanner/issues/36)).
+
 ## What it does
 
 - **`icsyara update`** — clones every source in `sources.yml`, splits
