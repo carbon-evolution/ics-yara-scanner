@@ -31,7 +31,7 @@ type Options struct {
 // Stats summarizes a scan run.
 type Stats struct {
 	Scanned  int
-	Skipped  int // larger than the size cap; not scanned
+	Skipped  int // larger than the size cap, or a pipe, socket or device; not scanned
 	Errors   int // could not be read or scanned
 	Timeouts int // scan stopped at the per-file timeout
 }

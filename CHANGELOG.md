@@ -27,6 +27,10 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `FuzzSanitize` fuzz target for CSV and terminal escaping, run in CI.
 
 ### Security
+- `scan` follows a symlink given as the target instead of reporting 0 files
+  as clean, skips pipes, sockets and devices instead of blocking on them, and
+  exits `2` when the target is missing, dangling or not a file or folder
+  (it was `3`, or `0` for a dangling link) (#40).
 - Collector skips symlinks and other non-regular files in cloned upstream
   repositories and only reads files that resolve inside the clone, so a
   compromised rule repo can no longer make `update` read local files
