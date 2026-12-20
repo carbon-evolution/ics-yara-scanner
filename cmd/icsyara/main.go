@@ -192,7 +192,10 @@ func cmdScan(args []string, work string) int {
 	target := fs.Arg(0)
 
 	fmt.Fprintln(os.Stderr, "compiling rules...")
-	rules, n, err := engine.CompileDir(filepath.Join(work, "rules"))
+	rules, n, unusable, err := engine.CompileDir(filepath.Join(work, "rules"))
+	for _, r := range unusable {
+		fmt.Fprintf(os.Stderr, "rule not used: %s\n", term(r))
+	}
 	if err != nil || n == 0 {
 		fmt.Fprintf(os.Stderr, "no compiled rules; run 'icsyara update' first (%v)\n", err)
 		return 2
@@ -249,10 +252,13 @@ func cmdScan(args []string, work string) int {
 		fmt.Fprintf(os.Stderr, "warning: scan incomplete: %d file(s) could not be read or scanned and %d timed out\n",
 			stats.Errors, stats.Timeouts)
 	}
+	if len(unusable) > 0 {
+		fmt.Fprintf(os.Stderr, "warning: scan incomplete: %d rule file(s) could not be used\n", len(unusable))
+	}
 	switch {
 	case len(findings) > 0:
 		return exitMatches
-	case stats.Incomplete():
+	case stats.Incomplete(), len(unusable) > 0:
 		return exitIncomplete
 	}
 	return exitClean

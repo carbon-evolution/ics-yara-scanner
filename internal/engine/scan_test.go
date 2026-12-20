@@ -28,7 +28,7 @@ func TestCompileDirSkipsBroken(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "_broken", "x.yar"),
 		[]byte(`rule Bad { condition: $nope }`), 0o644)
 
-	rules, n, err := CompileDir(d)
+	rules, n, _, err := CompileDir(d)
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
@@ -38,7 +38,7 @@ func TestCompileDirSkipsBroken(t *testing.T) {
 }
 
 func TestScanTreeFindsMatchAndSkipsLarge(t *testing.T) {
-	rules, _, err := CompileDir(testRulesDir(t))
+	rules, _, _, err := CompileDir(testRulesDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +69,7 @@ func TestScanTreeTimeout(t *testing.T) {
 	d := t.TempDir()
 	os.WriteFile(filepath.Join(d, "slow.yar"), []byte(`rule Slow { condition:
 		for all i in (0..filesize) : ( for all j in (0..filesize) : ( uint8(i) != uint8(j) or true ) ) }`), 0o644)
-	rules, _, err := CompileDir(d)
+	rules, _, _, err := CompileDir(d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,5 +85,45 @@ func TestScanTreeTimeout(t *testing.T) {
 	}
 	if el := time.Since(start); el > 10*time.Second {
 		t.Fatalf("timeout not enforced: %v", el)
+	}
+}
+
+// Two sources often publish different rules under one name. The compiler
+// rejects the second, which used to drop it silently (issue #43: 907 of 18,280
+// upstream rules).
+func TestCompileDirKeepsRulesWithTheSameName(t *testing.T) {
+	d := t.TempDir()
+	for name, rule := range map[string]string{
+		"a/Same.yar":   `rule Same { strings: $a = "first-variant" condition: $a }`,
+		"b/Same_2.yar": `import "pe" rule Same { strings: $a = "other-variant" condition: $a }`,
+	} {
+		p := filepath.Join(d, "rules", name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(rule), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rules, n, skipped, err := CompileDir(filepath.Join(d, "rules"))
+	if err != nil || n != 2 || len(skipped) != 0 {
+		t.Fatalf("compiled %d, skipped %v, err %v; want 2 rules and none skipped", n, skipped, err)
+	}
+	scan := filepath.Join(d, "scan")
+	if err := os.Mkdir(scan, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string]string{"1": "first-variant", "2": "other-variant", "both": "first-variant other-variant"} {
+		if err := os.WriteFile(filepath.Join(scan, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _, err := ScanTree(rules, scan, Options{MaxSizeBytes: 1 << 20, Timeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both variants work, and a file matching both is listed once per rule name.
+	if len(got) != 3 {
+		t.Errorf("want one finding per file, got %+v", got)
 	}
 }

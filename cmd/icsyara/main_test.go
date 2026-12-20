@@ -160,3 +160,72 @@ func TestListSourcesShowsCommit(t *testing.T) {
 		t.Errorf("revision = %q", got)
 	}
 }
+
+// A rule file the engine can't use must not turn into a "clean" result (issue
+// #43): it is named on stderr and the scan counts as incomplete.
+func TestScanReportsUnusableRules(t *testing.T) {
+	for name, breakRule := range map[string]func(t *testing.T, path string){
+		"does not compile": func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte("rule broken { condition: nosuch }"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"can't be read": func(t *testing.T, path string) {
+			if os.Getuid() == 0 {
+				t.Skip("root can read everything")
+			}
+			if err := os.WriteFile(path, []byte("rule ok2 { condition: false }"), 0o000); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			work := t.TempDir()
+			rules := filepath.Join(work, "rules", "src")
+			if err := os.MkdirAll(rules, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			good := `rule marker { strings: $a = "EVIL" condition: $a }`
+			if err := os.WriteFile(filepath.Join(rules, "good.yar"), []byte(good), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			breakRule(t, filepath.Join(rules, "bad.yar"))
+			clean, evil := filepath.Join(work, "clean.bin"), filepath.Join(work, "evil.bin")
+			os.WriteFile(clean, []byte("nothing"), 0o644)
+			os.WriteFile(evil, []byte("EVIL"), 0o644)
+
+			var code int
+			stderr := captureStderr(t, func() { code = cmdScan([]string{clean}, work) })
+			if code != exitIncomplete {
+				t.Errorf("clean file: exit %d, want %d (incomplete)", code, exitIncomplete)
+			}
+			if !strings.Contains(stderr, filepath.Join("src", "bad.yar")) {
+				t.Errorf("the unusable rule is not named:\n%s", stderr)
+			}
+			// The other rules still work.
+			captureStderr(t, func() { code = cmdScan([]string{evil}, work) })
+			if code != exitMatches {
+				t.Errorf("matching file: exit %d, want %d", code, exitMatches)
+			}
+		})
+	}
+}
+
+// captureStderr returns what fn writes to os.Stderr.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	old := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = old }()
+	fn()
+	b, err := os.ReadFile(f.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

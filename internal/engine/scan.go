@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -134,6 +135,7 @@ func scanFile(sc *yara_x.Scanner, path string) ([]Finding, error) {
 	sum := sha256.Sum256(data)
 	hash := hex.EncodeToString(sum[:])
 	var out []Finding
+	byRule := map[string]int{} // rules of one name (see CompileDir) give one finding
 	for _, r := range res.MatchingRules() {
 		var ids []string
 		for _, p := range r.Patterns() {
@@ -141,6 +143,15 @@ func scanFile(sc *yara_x.Scanner, path string) ([]Finding, error) {
 				ids = append(ids, p.Identifier())
 			}
 		}
+		if i, seen := byRule[r.Identifier()]; seen {
+			for _, id := range ids {
+				if !slices.Contains(out[i].Strings, id) {
+					out[i].Strings = append(out[i].Strings, id)
+				}
+			}
+			continue
+		}
+		byRule[r.Identifier()] = len(out)
 		out = append(out, Finding{
 			Rule:    r.Identifier(),
 			File:    path,

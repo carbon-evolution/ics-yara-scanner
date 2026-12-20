@@ -76,7 +76,7 @@ technique IDs are stored in the index and are not shown in scan reports yet
   | `0` | clean: every file was scanned and nothing matched |
   | `1` | at least one match |
   | `2` | error: usage, a `PATH` that does not exist or is a pipe or device, rules, firmware extraction, or a `--json`/`--csv` report that could not be written |
-  | `3` | incomplete: no matches, but some files could not be read or hit the timeout, so this is **not** a clean result |
+  | `3` | incomplete: no matches, but some files could not be read or hit the timeout, or some rules could not be used (they are named on stderr), so this is **not** a clean result |
 
   If `PATH` is a symlink it is followed; links inside it are not. Files
   larger than `--max-size`, and pipes, sockets and devices, are counted as
