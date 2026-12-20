@@ -6,6 +6,8 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
 ### Added
 - `CONTRIBUTING.md` with development setup and rule-source guidance.
 - This `CHANGELOG.md`.
@@ -52,6 +54,7 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   characters escaped (CWE-150) (#26).
 
 ### Changed
+- Building needs the YARA-X C API 1.25 or newer, to match the Go binding (#10, #19).
 - `scan` exits `2` when a `--json` or `--csv` report cannot be created,
   written or closed, instead of ignoring the error (#26).
 - `update` refreshes a cached clone by fetching the remote HEAD (or `ref:`)
@@ -101,5 +104,6 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - Relicensed from MIT to **AGPL-3.0**; added SPDX headers and `NOTICE`.
 
-[Unreleased]: https://github.com/carbon-evolution/ics-yara-scanner/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/carbon-evolution/ics-yara-scanner/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/carbon-evolution/ics-yara-scanner/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/carbon-evolution/ics-yara-scanner/releases/tag/v0.1.0
