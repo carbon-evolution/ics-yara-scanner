@@ -60,6 +60,11 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no longer matches `sources.yml` is re-cloned (#27).
 
 ### Fixed
+- Rules that share a name with another rule are used. The compiler rejects the
+  second rule of a name, and `scan` dropped it without a word: 907 of 18,280
+  rules in a full set. A rule file that still can't be read or compiled is now
+  named on stderr, and a scan without matches then exits `3` (incomplete)
+  instead of `0` (#43).
 - `update` no longer deletes the installed rules when downloads fail. The new
   set is built aside and swapped in at the end, a source that fails keeps its
   previous rules, and if every source fails nothing changes and the exit code

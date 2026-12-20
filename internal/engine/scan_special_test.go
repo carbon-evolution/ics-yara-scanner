@@ -16,7 +16,7 @@ import (
 // scanWithin fails the test instead of hanging when a scan blocks.
 func scanWithin(t *testing.T, root string) ([]Finding, Stats, error) {
 	t.Helper()
-	rules, _, err := CompileDir(testRulesDir(t))
+	rules, _, _, err := CompileDir(testRulesDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}

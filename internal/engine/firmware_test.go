@@ -158,7 +158,7 @@ func TestExtractedLinksOutsideNotScanned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rules, _, err := CompileDir(testRulesDir(t))
+	rules, _, _, err := CompileDir(testRulesDir(t))
 	if err != nil {
 		t.Fatal(err)
 	}
