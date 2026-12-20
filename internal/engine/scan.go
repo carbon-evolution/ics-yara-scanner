@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -24,6 +25,11 @@ const DefaultScanTimeout = 60 * time.Second
 // scanners are not safe for concurrent use). Each file is scanned under
 // opt.Timeout; a file that hits it is counted in Stats.Timeouts and its
 // partial matches are dropped.
+//
+// A root that is itself a symlink is followed, since the user named it;
+// links inside the tree are not. Pipes, sockets and devices are never opened
+// (opening a pipe blocks until a writer appears): inside the tree they count
+// as Stats.Skipped, as the root they are an error (issue #40).
 func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, error) {
 	if opt.Workers <= 0 {
 		opt.Workers = 4
@@ -33,6 +39,16 @@ func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, 
 	}
 	if opt.Timeout <= 0 {
 		opt.Timeout = DefaultScanTimeout
+	}
+
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, Stats{}, err
+	}
+	if info, err := os.Stat(realRoot); err != nil {
+		return nil, Stats{}, err
+	} else if !info.IsDir() && !info.Mode().IsRegular() {
+		return nil, Stats{}, fmt.Errorf("%s is not a regular file or folder", root)
 	}
 
 	paths := make(chan string)
@@ -64,7 +80,7 @@ func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, 
 		}()
 	}
 
-	walkErr := filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(realRoot, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
 			mu.Lock()
 			stats.Errors++
@@ -72,6 +88,12 @@ func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, 
 			return nil
 		}
 		if d.IsDir() || d.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			mu.Lock()
+			stats.Skipped++
+			mu.Unlock()
 			return nil
 		}
 		info, err := d.Info()
@@ -87,7 +109,12 @@ func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, 
 			mu.Unlock()
 			return nil
 		}
-		paths <- p
+		// Report paths under the name the user typed, not the link's target.
+		rel, err := filepath.Rel(realRoot, p)
+		if err != nil {
+			return err
+		}
+		paths <- filepath.Join(root, rel)
 		return nil
 	})
 	close(paths)
