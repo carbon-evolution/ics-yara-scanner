@@ -34,7 +34,7 @@ type Source struct {
 	Commit        string `json:"commit,omitempty"`         // git: full commit id fetched
 	ContentSHA256 string `json:"content_sha256,omitempty"` // http: SHA-256 of the download
 	Rules         int    `json:"rules"`                    // unique rules indexed from this source
-	Error         string `json:"error,omitempty"`          // fetch failed: no rules used from this source
+	Error         string `json:"error,omitempty"`          // fetch failed: Commit and Rules describe what was kept from the last good update
 }
 
 // Index is the whole inventory.

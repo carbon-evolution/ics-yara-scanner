@@ -63,6 +63,9 @@ func cmdUpdate(args []string, work string) int {
 	fmt.Printf("fetching %d enabled sources...\n", len(collector.Enabled(srcs)))
 	res, err := collector.Collect(srcs, work)
 	if err != nil {
+		if res != nil {
+			printSourceErrors(res.Errors)
+		}
 		fmt.Fprintf(os.Stderr, "update: %v\n", err)
 		return 2
 	}
@@ -73,13 +76,18 @@ func cmdUpdate(args []string, work string) int {
 	fmt.Printf("\nindexed %d unique rules  (%d duplicates merged, %d quarantined, %d unsafe files skipped)\n",
 		len(res.Index.Rules), res.Duplicates, res.Broken, res.Skipped)
 	fmt.Println("upstream commits recorded in rules/index.json")
-	if len(res.Errors) > 0 {
-		fmt.Fprintf(os.Stderr, "\n%d source(s) had problems:\n", len(res.Errors))
-		for _, e := range res.Errors {
-			fmt.Fprintf(os.Stderr, "  - %s\n", term(e))
-		}
-	}
+	printSourceErrors(res.Errors)
 	return 0
+}
+
+func printSourceErrors(errs []string) {
+	if len(errs) == 0 {
+		return
+	}
+	fmt.Fprintf(os.Stderr, "\n%d source(s) had problems:\n", len(errs))
+	for _, e := range errs {
+		fmt.Fprintf(os.Stderr, "  - %s\n", term(e))
+	}
 }
 
 // revision is a short label for what was fetched from a source: the commit
