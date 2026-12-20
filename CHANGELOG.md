@@ -56,6 +56,10 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   no longer matches `sources.yml` is re-cloned (#27).
 
 ### Fixed
+- `update` no longer deletes the installed rules when downloads fail. The new
+  set is built aside and swapped in at the end, a source that fails keeps its
+  previous rules, and if every source fails nothing changes and the exit code
+  is `2` (#39).
 - Rule splitting ignores braces inside text strings, regexes and comments,
   and skips commented-out rules. Previously 138 of 2,888 upstream rule files
   (e.g. Log4Shell `"${jndi:"` rules, Mandiant `all-yara.yar`) were dropped

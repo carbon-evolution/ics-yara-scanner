@@ -56,7 +56,9 @@ technique IDs are stored in the index and are not shown in scan reports yet
   writes `rules/` plus `rules/index.json`. The upstream commit fetched for
   each source (or the SHA-256 of an `http` download) is printed and recorded
   in `index.json`, per source and per rule; a source whose fetch or refresh
-  fails is reported and listed there with its error.
+  fails is reported and listed there with its error, and keeps the rules it
+  had. The new set replaces the old one only at the end; if every source
+  fails, `rules/` is left unchanged and the command exits `2`.
 - **`icsyara list [--family F] [--sources]`** — the rule inventory;
   `--sources` shows rule counts and the recorded commit per source.
 - **`icsyara scan PATH [--firmware] [--json f] [--csv f] [--max-size MB] [--timeout 60s]`**

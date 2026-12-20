@@ -1,5 +1,7 @@
 # Generated rule set and clone cache — reproducible via `icsyara update`.
 /rules/
+/.rules-new/
+/.rules-old/
 /cache/
 
 # Compiled binary and Go build/test artifacts.

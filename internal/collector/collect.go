@@ -4,6 +4,7 @@
 package collector
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -27,16 +28,40 @@ type Result struct {
 // fetchSource is Fetch; a variable so tests can run Collect offline.
 var fetchSource = Fetch
 
+// ErrNothingFetched means every enabled source failed; rules/ was not touched.
+var ErrNothingFetched = errors.New("no source could be fetched; the installed rules were left unchanged")
+
+// The new rule set is built in stagingDir and swapped in at the end;
+// previousDir holds the old one between the two renames (issue #39).
+const (
+	stagingDir  = ".rules-new"
+	previousDir = ".rules-old"
+)
+
 // Collect runs the full pipeline and writes rules/ + index.json under work.
 // Source-level failures (a repo that will not clone) are recorded in
-// Result.Errors and skipped rather than aborting the whole run.
+// Result.Errors rather than aborting the whole run, and such a source keeps
+// the rules it had. If every source fails, rules/ is left unchanged and the
+// Result comes with ErrNothingFetched.
 func Collect(srcs []Source, work string) (*Result, error) {
 	cache := filepath.Join(work, "cache")
-	rulesDir := filepath.Join(work, "rules")
+	liveDir := filepath.Join(work, "rules")
+	oldDir := filepath.Join(work, previousDir)
+	if !fileExists(liveDir) && fileExists(oldDir) { // an earlier swap was interrupted
+		if err := os.Rename(oldDir, liveDir); err != nil {
+			return nil, err
+		}
+	}
+	prev, err := index.Load(filepath.Join(liveDir, "index.json"))
+	if err != nil {
+		prev = &index.Index{} // first run, or an unreadable index: nothing to keep
+	}
+	rulesDir := filepath.Join(work, stagingDir)
 	brokenDir := filepath.Join(rulesDir, "_broken")
 	if err := os.RemoveAll(rulesDir); err != nil {
 		return nil, err
 	}
+	defer os.RemoveAll(rulesDir) // a no-op after the swap
 	if err := os.MkdirAll(brokenDir, 0o755); err != nil {
 		return nil, err
 	}
@@ -47,14 +72,65 @@ func Collect(srcs []Source, work string) (*Result, error) {
 	byHash := map[string]int{}     // rule body hash -> position in idx.Rules
 	usedNames := map[string]bool{} // dest path guard for name collisions
 
-	for _, s := range Enabled(srcs) {
+	// add stores one validated rule, or merges it into an identical one.
+	add := func(r index.Rule, body string) error {
+		if pos, dup := byHash[r.BodyHash]; dup {
+			idx.Rules[pos].Duplicates = append(idx.Rules[pos].Duplicates, r.Source)
+			res.Duplicates++
+			return nil
+		}
+		dest := uniqueDest(rulesDir, r.Source, r.Name, usedNames)
+		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(dest, []byte(body), 0o644); err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(rulesDir, dest)
+		r.File = filepath.ToSlash(rel)
+		idx.Rules = append(idx.Rules, r)
+		byHash[r.BodyHash] = len(idx.Rules) - 1
+		return nil
+	}
+
+	// keepPrevious records a failed source and carries over the rules it had.
+	keepPrevious := func(prov index.Source, cause string) error {
+		prov.Error = cause
+		for _, old := range prev.Sources {
+			if old.Name == prov.Name {
+				prov.Commit, prov.ContentSHA256 = old.Commit, old.ContentSHA256
+			}
+		}
+		before := len(idx.Rules)
+		for _, r := range prev.Rules {
+			if r.Source != prov.Name || !filepath.IsLocal(filepath.FromSlash(r.File)) {
+				continue
+			}
+			body, err := os.ReadFile(filepath.Join(liveDir, filepath.FromSlash(r.File)))
+			if err != nil {
+				continue // already missing before this run
+			}
+			r.Duplicates = nil
+			if err := add(r, string(body)); err != nil {
+				return err
+			}
+		}
+		prov.Rules = len(idx.Rules) - before
+		idx.Sources = append(idx.Sources, prov)
+		return nil
+	}
+
+	enabled := Enabled(srcs)
+	fetched := 0
+	for _, s := range enabled {
 		prov := index.Source{Name: s.Name, Kind: s.Kind, URL: s.URL, Ref: s.Ref}
 		got, err := fetchSource(s, cache)
 		if err != nil {
 			msg := firstLine(err.Error())
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", s.Name, msg))
-			prov.Error = msg
-			idx.Sources = append(idx.Sources, prov)
+			if err := keepPrevious(prov, msg); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		prov.Commit, prov.ContentSHA256 = got.Commit, got.ContentSHA256
@@ -63,10 +139,12 @@ func Collect(srcs []Source, work string) (*Result, error) {
 		files, skipped, err := selectFiles(dir, s.Paths)
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: walk: %v", s.Name, err))
-			prov.Error = "walk: " + firstLine(err.Error())
-			idx.Sources = append(idx.Sources, prov)
+			if err := keepPrevious(prov, "walk: "+firstLine(err.Error())); err != nil {
+				return nil, err
+			}
 			continue
 		}
+		fetched++
 		res.Skipped += len(skipped)
 		for _, sk := range skipped {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: skipped %s", s.Name, sk))
@@ -91,42 +169,49 @@ func Collect(srcs []Source, work string) (*Result, error) {
 					res.Broken++
 					continue
 				}
-				h := pr.Hash()
-				if pos, dup := byHash[h]; dup {
-					idx.Rules[pos].Duplicates = append(idx.Rules[pos].Duplicates, s.Name)
-					res.Duplicates++
-					continue
-				}
-				dest := uniqueDest(rulesDir, s.Name, pr.Name, usedNames)
-				if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
-					return nil, err
-				}
-				if err := os.WriteFile(dest, []byte(pr.Body), 0o644); err != nil {
-					return nil, err
-				}
-				rel, _ := filepath.Rel(rulesDir, dest)
 				fam := firstFamily(s.Families)
-				idx.Rules = append(idx.Rules, index.Rule{
+				if err := add(index.Rule{
 					Name:     pr.Name,
 					Source:   s.Name,
-					File:     filepath.ToSlash(rel),
 					Family:   fam,
 					License:  s.License,
 					Attack:   mapper.ForFamily(fam),
-					BodyHash: h,
+					BodyHash: pr.Hash(),
 					Commit:   got.Commit,
-				})
-				byHash[h] = len(idx.Rules) - 1
+				}, pr.Body); err != nil {
+					return nil, err
+				}
 			}
 		}
 		prov.Rules = len(idx.Rules) - before
 		idx.Sources = append(idx.Sources, prov)
 	}
 
+	if fetched == 0 && len(enabled) > 0 {
+		return res, ErrNothingFetched
+	}
 	if err := idx.Save(filepath.Join(rulesDir, "index.json")); err != nil {
 		return nil, err
 	}
+	if err := swapDir(rulesDir, liveDir, oldDir); err != nil {
+		return nil, err
+	}
 	return res, nil
+}
+
+// swapDir replaces live with next. old holds the previous live directory in
+// between and is put back if the second rename fails.
+func swapDir(next, live, old string) error {
+	if err := os.RemoveAll(old); err != nil {
+		return err
+	}
+	if err := os.Rename(live, old); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.Rename(next, live); err != nil {
+		return errors.Join(err, os.Rename(old, live))
+	}
+	return os.RemoveAll(old)
 }
 
 // uniqueDest builds rules/<source>/<name>.yar, disambiguating collisions
