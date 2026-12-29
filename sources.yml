@@ -4,7 +4,8 @@
 # quarantines rules that will not compile under strict YARA-X.
 #
 # license = upstream license (recorded per rule in index.json).
-# families = optional hint used for ATT&CK-for-ICS tagging on ICS sources.
+# families = optional, only for a source that covers one ICS malware family and
+# nothing else: rules whose name does not say a family get this one.
 # Set enabled:false on any repo that 404s or moves rather than deleting it.
 
 sources:
@@ -118,22 +119,26 @@ sources:
     license: MIT
     enabled: true
 
-  # ---- ICS / OT malware families (tagged for ATT&CK-for-ICS) ----
+  # ESET ships indicators for many families; its industroyer/ folder has no
+  # YARA rules.
   - name: eset-malware-ioc
     kind: git
     url: https://github.com/eset/malware-ioc.git
     paths: ["**/*.yar", "**/*.yara"]
     license: BSD-2-Clause
-    families: [Industroyer]
     enabled: true
 
+  # ---- ICS / OT malware families ----
+  # Off: the repository has a Wireshark dissector and a honeypot for TRITON, but
+  # no YARA rules (checked at 2f768c8, its last commit, from 2019). Rules for
+  # TRITON come from mdudek-ics, signature-base and yara-rules-project.
   - name: nozomi-tricotools
     kind: git
     url: https://github.com/NozomiNetworks/tricotools.git
     paths: ["**/*.yar", "**/*.yara"]
     license: GPL-3.0
     families: [Triton]
-    enabled: true
+    enabled: false
 
   - name: mdudek-ics
     kind: git

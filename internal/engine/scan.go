@@ -104,18 +104,20 @@ func ScanTree(rules *yara_x.Rules, root string, opt Options) ([]Finding, Stats, 
 			mu.Unlock()
 			return nil
 		}
-		if info.Size() > opt.MaxSizeBytes {
-			mu.Lock()
-			stats.Skipped++
-			mu.Unlock()
-			return nil
-		}
 		// Report paths under the name the user typed, not the link's target.
 		rel, err := filepath.Rel(realRoot, p)
 		if err != nil {
 			return err
 		}
-		paths <- filepath.Join(root, rel)
+		shown := filepath.Join(root, rel)
+		if info.Size() > opt.MaxSizeBytes {
+			mu.Lock()
+			stats.Skipped++
+			stats.TooLarge = append(stats.TooLarge, shown)
+			mu.Unlock()
+			return nil
+		}
+		paths <- shown
 		return nil
 	})
 	close(paths)

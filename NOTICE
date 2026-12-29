@@ -33,7 +33,6 @@ license.
   stratosphere                github.com/stratosphereips/yara-rules               GPL-2.0
   avast-ioc                   github.com/avast/ioc                                MIT
   eset-malware-ioc            github.com/eset/malware-ioc                         BSD-2-Clause
-  nozomi-tricotools           github.com/NozomiNetworks/tricotools                GPL-3.0
   mdudek-ics                  github.com/MDudek-ICS/TRISIS-TRITON-HATMAN          (upstream unspecified)
 
 Licenses shown are the repository-level licenses as declared in sources.yml

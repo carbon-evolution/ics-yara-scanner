@@ -6,6 +6,25 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- `scan` exits `3` (incomplete) instead of `0` when nothing matched but files
+  larger than `--max-size` were left out, and names those files on stderr. A
+  script that treats `3` as a failure can raise `--max-size` (#32).
+- The CSV report has two more columns at the end, `family` and `attack` (#36).
+
+### Added
+- `scan` (terminal, JSON, CSV) and `list` show the ICS malware family and the
+  ATT&CK for ICS technique IDs of a rule. Run `icsyara update` first (#36).
+- `update` reports an enabled source that has no YARA rules (#31).
+
+### Fixed
+- Technique tags. Every ESET rule was tagged as Industroyer although ESET
+  publishes no Industroyer rules, while the TRITON and Industroyer rules of
+  other sources had no tag. The family now comes from the rule's name (#36).
+- The technique lists contained revoked IDs. They now match ATT&CK for ICS
+  19.1 (#36).
+- `nozomi-tricotools` is off: the repository contains no YARA rules (#31).
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

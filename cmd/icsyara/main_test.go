@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/carbon-evolution/ics-yara-scanner/internal/attack"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/index"
 )
 
@@ -75,6 +76,36 @@ func TestScanExitCodes(t *testing.T) {
 	}
 }
 
+// Issue #32: a file over --max-size was not looked at, so the scan is not clean.
+func TestScanTooLargeIsIncomplete(t *testing.T) {
+	work := workWithRule(t, evilRule)
+	dir := t.TempDir()
+	big := filepath.Join(dir, "big\x1b[2J.img")
+	if err := os.WriteFile(big, nil, 0o644); err != nil {
+		t.Skipf("filesystem rejects the name: %v", err)
+	}
+	if err := os.Truncate(big, 2<<20); err != nil {
+		t.Fatal(err)
+	}
+	var code int
+	stderr := captureStderr(t, func() { code = run([]string{"scan", "--max-size", "1", dir}, work) })
+	if code != exitIncomplete {
+		t.Errorf("exit %d, want %d", code, exitIncomplete)
+	}
+	if !strings.Contains(stderr, `big\x1b[2J.img`) || strings.ContainsRune(stderr, 0x1b) {
+		t.Errorf("skipped file not named, or not escaped: %q", stderr)
+	}
+	// A match elsewhere still counts as a match, and a larger limit scans it all.
+	os.WriteFile(filepath.Join(dir, "hit.bin"), []byte("evilcfg"), 0o644)
+	if got := run([]string{"scan", "--max-size", "1", dir}, work); got != exitMatches {
+		t.Errorf("with a match: exit %d, want %d", got, exitMatches)
+	}
+	os.Remove(filepath.Join(dir, "hit.bin"))
+	if got := run([]string{"scan", "--max-size", "3", dir}, work); got != exitClean {
+		t.Errorf("under the limit: exit %d, want %d", got, exitClean)
+	}
+}
+
 // Issue #26: a report that cannot be written is an error, not a silent skip.
 func TestScanReportWriteFailure(t *testing.T) {
 	work := workWithRule(t, evilRule)
@@ -126,6 +157,53 @@ func TestScanEscapesHostileNames(t *testing.T) {
 	b, _ := os.ReadFile(csvPath)
 	if !strings.Contains(string(b), `'=HYPERLINK(`) {
 		t.Fatalf("CSV formula not neutralised:\n%s", b)
+	}
+}
+
+// Issue #36: technique IDs reach the terminal, both reports and list, but only
+// from an index tagged with the current table.
+func TestTechniquesAreShown(t *testing.T) {
+	work := workWithRule(t, `rule TRITON_ICS_FRAMEWORK { strings: $a="trisis" condition: $a }`)
+	target := t.TempDir()
+	os.WriteFile(filepath.Join(target, "a.bin"), []byte("trisis"), 0o644)
+	ids := attack.NewMapper().ForFamily("Triton")
+	idx := &index.Index{AttackVersion: attack.Version, Rules: []index.Rule{
+		{Name: "TRITON_ICS_FRAMEWORK", Source: "src", Family: "Triton", Attack: ids}}}
+	indexPath := filepath.Join(work, "rules", "index.json")
+	if err := idx.Save(indexPath); err != nil {
+		t.Fatal(err)
+	}
+	jsonPath, csvPath := filepath.Join(work, "f.json"), filepath.Join(work, "f.csv")
+	scan := func() string {
+		return capture(t, func() {
+			if code := run([]string{"scan", "--json", jsonPath, "--csv", csvPath, target}, work); code != exitMatches {
+				t.Errorf("exit %d", code)
+			}
+		})
+	}
+	list := func() string { return capture(t, func() { run([]string{"list", "--family", "triton"}, work) }) }
+
+	if out := scan(); !strings.Contains(out, "ATT&CK for ICS, Triton: "+strings.Join(ids, " ")) {
+		t.Errorf("terminal:\n%s", out)
+	}
+	if b, _ := os.ReadFile(jsonPath); !strings.Contains(string(b), `"`+ids[0]+`"`) || !strings.Contains(string(b), `"family": "Triton"`) {
+		t.Errorf("JSON:\n%s", b)
+	}
+	if b, _ := os.ReadFile(csvPath); !strings.Contains(string(b), ",Triton,"+strings.Join(ids, "|")) {
+		t.Errorf("CSV:\n%s", b)
+	}
+	if out := list(); !strings.Contains(out, strings.Join(ids, ",")) {
+		t.Errorf("list:\n%s", out)
+	}
+
+	idx.AttackVersion = "" // written before #36: its tags are not to be trusted
+	if err := idx.Save(indexPath); err != nil {
+		t.Fatal(err)
+	}
+	var out string
+	stderr := captureStderr(t, func() { out = scan() + list() })
+	if strings.Contains(out, ids[0]) || !strings.Contains(stderr, "run 'icsyara update'") {
+		t.Errorf("old index: stdout %q stderr %q", out, stderr)
 	}
 }
 
