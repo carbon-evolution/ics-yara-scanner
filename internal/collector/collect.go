@@ -67,14 +67,24 @@ func Collect(srcs []Source, work string) (*Result, error) {
 	}
 
 	mapper := attack.NewMapper()
-	res := &Result{Index: &index.Index{GeneratedAt: time.Now().UTC().Format(time.RFC3339)}}
+	res := &Result{Index: &index.Index{GeneratedAt: time.Now().UTC().Format(time.RFC3339), AttackVersion: attack.Version}}
 	idx := res.Index
 	byHash := map[string]int{}     // rule body hash -> position in idx.Rules
 	usedNames := map[string]bool{} // dest path guard for name collisions
 
-	// add stores one validated rule, or merges it into an identical one.
-	add := func(r index.Rule, body string) error {
+	// add tags and stores one validated rule, or merges it into an identical
+	// one. A rule's own name decides its family; the family of its source is
+	// for sources that cover nothing else.
+	add := func(r index.Rule, s Source, body string) error {
+		r.Family = mapper.FamilyOfRule(r.Name)
+		if r.Family == "" {
+			r.Family = firstFamily(s.Families)
+		}
+		r.Attack = mapper.ForFamily(r.Family)
 		if pos, dup := byHash[r.BodyHash]; dup {
+			if kept := &idx.Rules[pos]; kept.Family == "" {
+				kept.Family, kept.Attack = r.Family, r.Attack
+			}
 			idx.Rules[pos].Duplicates = append(idx.Rules[pos].Duplicates, r.Source)
 			res.Duplicates++
 			return nil
@@ -94,7 +104,7 @@ func Collect(srcs []Source, work string) (*Result, error) {
 	}
 
 	// keepPrevious records a failed source and carries over the rules it had.
-	keepPrevious := func(prov index.Source, cause string) error {
+	keepPrevious := func(s Source, prov index.Source, cause string) error {
 		prov.Error = cause
 		for _, old := range prev.Sources {
 			if old.Name == prov.Name {
@@ -111,7 +121,7 @@ func Collect(srcs []Source, work string) (*Result, error) {
 				continue // already missing before this run
 			}
 			r.Duplicates = nil
-			if err := add(r, string(body)); err != nil {
+			if err := add(r, s, string(body)); err != nil {
 				return err
 			}
 		}
@@ -128,7 +138,7 @@ func Collect(srcs []Source, work string) (*Result, error) {
 		if err != nil {
 			msg := firstLine(err.Error())
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: %v", s.Name, msg))
-			if err := keepPrevious(prov, msg); err != nil {
+			if err := keepPrevious(s, prov, msg); err != nil {
 				return nil, err
 			}
 			continue
@@ -139,7 +149,7 @@ func Collect(srcs []Source, work string) (*Result, error) {
 		files, skipped, err := selectFiles(dir, s.Paths)
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: walk: %v", s.Name, err))
-			if err := keepPrevious(prov, "walk: "+firstLine(err.Error())); err != nil {
+			if err := keepPrevious(s, prov, "walk: "+firstLine(err.Error())); err != nil {
 				return nil, err
 			}
 			continue
@@ -149,6 +159,7 @@ func Collect(srcs []Source, work string) (*Result, error) {
 		for _, sk := range skipped {
 			res.Errors = append(res.Errors, fmt.Sprintf("%s: skipped %s", s.Name, sk))
 		}
+		found := 0
 		for _, fp := range files {
 			raw, err := os.ReadFile(fp)
 			if err != nil {
@@ -163,25 +174,26 @@ func Collect(srcs []Source, work string) (*Result, error) {
 			if len(parsed) == 0 {
 				continue // not a parseable rule file; skip
 			}
+			found += len(parsed)
 			for _, pr := range parsed {
 				if err := Validate(pr.Body); err != nil {
 					quarantine(brokenDir, s.Name, pr.Name, pr.Body, err)
 					res.Broken++
 					continue
 				}
-				fam := firstFamily(s.Families)
 				if err := add(index.Rule{
 					Name:     pr.Name,
 					Source:   s.Name,
-					Family:   fam,
 					License:  s.License,
-					Attack:   mapper.ForFamily(fam),
 					BodyHash: pr.Hash(),
 					Commit:   got.Commit,
-				}, pr.Body); err != nil {
+				}, s, pr.Body); err != nil {
 					return nil, err
 				}
 			}
+		}
+		if found == 0 {
+			res.Errors = append(res.Errors, fmt.Sprintf("%s: no YARA rules found in this source", s.Name))
 		}
 		prov.Rules = len(idx.Rules) - before
 		idx.Sources = append(idx.Sources, prov)

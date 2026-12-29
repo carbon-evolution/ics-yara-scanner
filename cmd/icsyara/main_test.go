@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/carbon-evolution/ics-yara-scanner/internal/attack"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/index"
 )
 
@@ -156,6 +157,53 @@ func TestScanEscapesHostileNames(t *testing.T) {
 	b, _ := os.ReadFile(csvPath)
 	if !strings.Contains(string(b), `'=HYPERLINK(`) {
 		t.Fatalf("CSV formula not neutralised:\n%s", b)
+	}
+}
+
+// Issue #36: technique IDs reach the terminal, both reports and list, but only
+// from an index tagged with the current table.
+func TestTechniquesAreShown(t *testing.T) {
+	work := workWithRule(t, `rule TRITON_ICS_FRAMEWORK { strings: $a="trisis" condition: $a }`)
+	target := t.TempDir()
+	os.WriteFile(filepath.Join(target, "a.bin"), []byte("trisis"), 0o644)
+	ids := attack.NewMapper().ForFamily("Triton")
+	idx := &index.Index{AttackVersion: attack.Version, Rules: []index.Rule{
+		{Name: "TRITON_ICS_FRAMEWORK", Source: "src", Family: "Triton", Attack: ids}}}
+	indexPath := filepath.Join(work, "rules", "index.json")
+	if err := idx.Save(indexPath); err != nil {
+		t.Fatal(err)
+	}
+	jsonPath, csvPath := filepath.Join(work, "f.json"), filepath.Join(work, "f.csv")
+	scan := func() string {
+		return capture(t, func() {
+			if code := run([]string{"scan", "--json", jsonPath, "--csv", csvPath, target}, work); code != exitMatches {
+				t.Errorf("exit %d", code)
+			}
+		})
+	}
+	list := func() string { return capture(t, func() { run([]string{"list", "--family", "triton"}, work) }) }
+
+	if out := scan(); !strings.Contains(out, "ATT&CK for ICS, Triton: "+strings.Join(ids, " ")) {
+		t.Errorf("terminal:\n%s", out)
+	}
+	if b, _ := os.ReadFile(jsonPath); !strings.Contains(string(b), `"`+ids[0]+`"`) || !strings.Contains(string(b), `"family": "Triton"`) {
+		t.Errorf("JSON:\n%s", b)
+	}
+	if b, _ := os.ReadFile(csvPath); !strings.Contains(string(b), ",Triton,"+strings.Join(ids, "|")) {
+		t.Errorf("CSV:\n%s", b)
+	}
+	if out := list(); !strings.Contains(out, strings.Join(ids, ",")) {
+		t.Errorf("list:\n%s", out)
+	}
+
+	idx.AttackVersion = "" // written before #36: its tags are not to be trusted
+	if err := idx.Save(indexPath); err != nil {
+		t.Fatal(err)
+	}
+	var out string
+	stderr := captureStderr(t, func() { out = scan() + list() })
+	if strings.Contains(out, ids[0]) || !strings.Contains(stderr, "run 'icsyara update'") {
+		t.Errorf("old index: stdout %q stderr %q", out, stderr)
 	}
 }
 

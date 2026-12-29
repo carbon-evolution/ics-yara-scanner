@@ -12,7 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
+	"github.com/carbon-evolution/ics-yara-scanner/internal/attack"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/collector"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/engine"
 	"github.com/carbon-evolution/ics-yara-scanner/internal/index"
@@ -144,17 +146,26 @@ func cmdList(args []string, work string) int {
 		fmt.Printf("\n%d rules across %d sources\n", len(idx.Rules), len(rows))
 		return 0
 	}
+	tags := idx.Tags(attack.Version)
+	if tags == nil {
+		fmt.Fprintln(os.Stderr, oldIndex)
+	}
 	n := 0
 	for _, r := range idx.Rules {
-		if *family != "" && r.Family != *family {
+		tag := tags[r.Name]
+		if *family != "" && !strings.EqualFold(tag.Family, *family) {
 			continue
 		}
-		fmt.Printf("%-44s %-14s %s\n", r.Name, r.Family, r.Source)
+		line := fmt.Sprintf("%-44s %-14s %-24s %s", r.Name, tag.Family, r.Source, strings.Join(tag.Attack, ","))
+		fmt.Println(strings.TrimRight(line, " "))
 		n++
 	}
 	fmt.Printf("\n%d rules\n", n)
 	return 0
 }
+
+// oldIndex is printed when rules/index.json has no usable technique IDs.
+const oldIndex = "ATT&CK for ICS techniques not shown: rules/index.json is missing or from another version; run 'icsyara update'"
 
 // revisionLong is the full recorded revision of a source for list --sources.
 func revisionLong(s index.Source) string {
@@ -229,8 +240,21 @@ func cmdScan(args []string, work string) int {
 		return exitError
 	}
 
-	for _, f := range findings {
+	var tags map[string]index.Tag
+	if idx, err := index.Load(filepath.Join(work, "rules", "index.json")); err == nil {
+		tags = idx.Tags(attack.Version)
+	}
+	if tags == nil && len(findings) > 0 {
+		fmt.Fprintln(os.Stderr, oldIndex)
+	}
+	for i := range findings {
+		f := &findings[i]
+		tag := tags[f.Rule]
+		f.Family, f.Attack = tag.Family, tag.Attack
 		fmt.Printf("MATCH  %-32s %s\n", term(f.Rule), term(f.File))
+		if len(f.Attack) > 0 {
+			fmt.Printf("       ATT&CK for ICS, %s: %s\n", term(f.Family), term(strings.Join(f.Attack, " ")))
+		}
 	}
 	fmt.Printf("\nscanned=%d skipped=%d errors=%d timeouts=%d matches=%d\n",
 		stats.Scanned, stats.Skipped, stats.Errors, stats.Timeouts, len(findings))

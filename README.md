@@ -25,14 +25,17 @@ workstations (EWS)** and **firmware dumps** for malware using the
 Built for OT/ICS incident response, but the rule set is broad
 general-malware coverage — an EWS is a Windows box, and commodity
 ransomware/RATs are the more likely find there. ICS malware families
-(Industroyer, TRITON/TRISIS, Stuxnet, Havex, …) are included and tagged
-with ATT&CK-for-ICS techniques.
+(Industroyer, TRITON/TRISIS, Stuxnet, Havex, BlackEnergy) are included and
+tagged with ATT&CK-for-ICS techniques.
 
 ## How it works
 
 <p align="center">
-  <img src="docs/img/scan-pipeline-detailed.png" alt="ICS YARA Scanner pipeline: 17 public repos (sources.yml: signature-base, Yara-Rules, Elastic, ESET/Nozomi ICS, …) → git clone → fetch/cache → split multi-rule files → compile-validate with YARA-X (broken → rules/_broken/; ok → dedupe by body hash → rules/ + index.json, 18k unique rules); EWS filesystem and firmware .bin (binwalk extract) feed → compile all rules → concurrent scan" width="900">
+  <img src="docs/img/scan-pipeline-detailed.png" alt="ICS YARA Scanner pipeline: public repos (sources.yml: signature-base, Yara-Rules, Elastic, ESET, …) → git clone → fetch/cache → split multi-rule files → compile-validate with YARA-X (broken → rules/_broken/; ok → dedupe by body hash → rules/ + index.json); EWS filesystem and firmware .bin (binwalk extract) feed → compile all rules → concurrent scan" width="900">
 </p>
+
+The picture still counts Nozomi's repository, which is switched off because it has no YARA rules: `update` now
+reads 16 repositories.
 
 The **collector** (`icsyara update`) builds the rule set; the **engine**
 (`icsyara scan`) uses it. They share nothing but the `rules/` directory, so
@@ -45,8 +48,7 @@ you refresh rules on one schedule and scan on another.
 icsyara is a command-line tool and opens no ports. Only `icsyara update` uses the internet: it clones the rule
 repositories, checks each rule with YARA-X, and writes the rule files and `rules/index.json`. `icsyara list` reads the
 index; `icsyara scan` reads the rule files and scans a folder, or a firmware image unpacked by `binwalk`. ATT&CK for ICS
-technique IDs are stored in the index and are not shown in scan reports yet
-([#36](https://github.com/carbon-evolution/ics-yara-scanner/issues/36)).
+technique IDs are stored in the index and shown next to a match.
 
 ## What it does
 
@@ -59,7 +61,8 @@ technique IDs are stored in the index and are not shown in scan reports yet
   fails is reported and listed there with its error, and keeps the rules it
   had. The new set replaces the old one only at the end; if every source
   fails, `rules/` is left unchanged and the command exits `2`.
-- **`icsyara list [--family F] [--sources]`** — the rule inventory;
+- **`icsyara list [--family F] [--sources]`** — the rule inventory, with
+  the malware family and technique IDs of ICS rules;
   `--sources` shows rule counts and the recorded commit per source.
 - **`icsyara scan PATH [--firmware] [--json f] [--csv f] [--max-size MB] [--timeout 60s]`**
   — walks a directory/EWS mount concurrently and reports rule matches.
@@ -82,6 +85,14 @@ technique IDs are stored in the index and are not shown in scan reports yet
   larger than `--max-size` (default `200`) are not scanned: each one is named
   on stderr. Pipes, sockets and devices are never opened. Both are counted as
   `skipped` in the summary, but only the large files make a scan incomplete.
+
+  A match on a rule for an ICS malware family also shows the family and its
+  ATT&CK for ICS technique IDs, in the terminal, the JSON (`family`,
+  `attack`) and the last two CSV columns. The family comes from the rule's
+  name. The IDs are what MITRE records for that malware (ATT&CK for ICS
+  19.1): what it is known to do, not what was seen on the scanned machine.
+  Run `icsyara update` once after upgrading; an older index has no usable IDs.
+
   CSV cells that begin with `=`, `+`, `-`, `@`, tab or CR are prefixed with
   `'` so spreadsheets show them as text; JSON keeps exact names. File names
   printed to the terminal have control and bidi characters escaped.
@@ -149,24 +160,25 @@ go build -o icsyara ./cmd/icsyara
 
 ## Rule sources & false positives
 
-A typical `icsyara update` yields ~18,400 unique validated rules. Where they
-come from:
+A typical `icsyara update` yields about 23,000 unique validated rules. Where they
+came from on 29 December 2026:
 
 ```mermaid
 pie showData
     title Rules by source (unique, after validation + dedup)
-    "Yara-Rules project" : 11323
-    "signature-base" : 3203
-    "Elastic protections" : 2407
+    "Yara-Rules project" : 12372
+    "signature-base" : 5319
+    "Elastic protections" : 3154
     "ReversingLabs" : 1240
-    "Mandiant" : 171
-    "bartblaze / citizenlab / others" : 700
-    "ICS (ESET, Nozomi, MDudek)" : 158
+    "Mandiant" : 349
+    "bartblaze / citizenlab / others" : 508
+    "ESET, MDudek (TRITON)" : 86
 ```
 
 Sources are listed in `sources.yml` (signature-base, Yara-Rules,
-Elastic protections-artifacts, ReversingLabs, Mandiant, ESET, Nozomi, and
-more). The maximal public set is large and some upstream rules are noisy;
+Elastic protections-artifacts, ReversingLabs, Mandiant, ESET and more).
+81 rules are tagged with an ICS malware family, most of them from
+signature-base and Yara-Rules. The maximal public set is large and some upstream rules are noisy;
 the Yara-Rules `utils/`, `email/`, `crypto/`, `capabilities/`, and
 `antidebug_antivm/` categories (pure indicator/building-block rules that
 match any text or legitimate software) are deliberately excluded. Add or

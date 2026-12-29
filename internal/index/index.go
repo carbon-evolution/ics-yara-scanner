@@ -39,6 +39,10 @@ type Source struct {
 
 // Index is the whole inventory.
 type Index struct {
+	// AttackVersion is the attack.Version the Family and Attack fields come from.
+	// Indexes without it tagged every rule of a source alike (issue #36).
+	AttackVersion string `json:"attack_version,omitempty"`
+
 	GeneratedAt string   `json:"generated_at,omitempty"` // RFC 3339, UTC
 	Sources     []Source `json:"sources,omitempty"`
 	Rules       []Rule   `json:"rules"`
@@ -51,6 +55,27 @@ func (i *Index) Save(path string) error {
 		return err
 	}
 	return os.WriteFile(path, b, 0o644)
+}
+
+// Tag is the malware family and ATT&CK for ICS techniques of a rule.
+type Tag struct {
+	Family string
+	Attack []string
+}
+
+// Tags returns the tag of every tagged rule by rule name, or nil when the
+// index was not tagged with version.
+func (i *Index) Tags(version string) map[string]Tag {
+	if i.AttackVersion != version {
+		return nil
+	}
+	tags := map[string]Tag{}
+	for _, r := range i.Rules {
+		if len(r.Attack) > 0 {
+			tags[r.Name] = Tag{r.Family, r.Attack}
+		}
+	}
+	return tags
 }
 
 // Load reads an index.json.

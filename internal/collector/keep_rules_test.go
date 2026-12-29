@@ -136,3 +136,46 @@ func TestCollectRecoversInterruptedSwap(t *testing.T) {
 		t.Fatalf("rules = %v, want both restored", got)
 	}
 }
+
+// Issues #31 and #36: a rule's own name decides its family, a source's family
+// only fills the gap, and a source without rules is reported.
+func TestCollectTagsRulesAndReportsEmptySource(t *testing.T) {
+	root := t.TempDir()
+	old := fetchSource
+	t.Cleanup(func() { fetchSource = old })
+	files := map[string]string{
+		"mixed": "rule TRITON_ICS_FRAMEWORK { condition: false }\nrule linux_moose { condition: false }",
+		"ics":   `rule loader { strings: $a="x1" condition: $a }`,
+		"empty": "",
+	}
+	fetchSource = func(s Source, _ string) (Fetched, error) {
+		dir := filepath.Join(root, s.Name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return Fetched{}, err
+		}
+		if files[s.Name] == "" {
+			return Fetched{Dir: dir}, nil
+		}
+		return Fetched{Dir: dir}, os.WriteFile(filepath.Join(dir, "r.yar"), []byte(files[s.Name]), 0o644)
+	}
+	res, err := Collect([]Source{
+		{Name: "mixed", Kind: "git", Enabled: true},
+		{Name: "ics", Kind: "git", Enabled: true, Families: []string{"Triton"}},
+		{Name: "empty", Kind: "git", Enabled: true},
+	}, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"TRITON_ICS_FRAMEWORK": "Triton", "linux_moose": "", "loader": "Triton"}
+	for _, r := range res.Index.Rules {
+		if r.Family != want[r.Name] || (len(r.Attack) > 0) != (r.Family != "") {
+			t.Errorf("%s: family %q attack %v, want family %q", r.Name, r.Family, r.Attack, want[r.Name])
+		}
+	}
+	if len(res.Index.Rules) != len(want) {
+		t.Errorf("%d rules, want %d", len(res.Index.Rules), len(want))
+	}
+	if len(res.Errors) != 1 || res.Errors[0] != "empty: no YARA rules found in this source" {
+		t.Errorf("errors = %q", res.Errors)
+	}
+}
