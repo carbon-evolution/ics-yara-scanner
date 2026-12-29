@@ -177,7 +177,7 @@ func cmdScan(args []string, work string) int {
 	firmware := fs.Bool("firmware", false, "extract target with binwalk (2.3.4+) before scanning")
 	jsonOut := fs.String("json", "", "write findings JSON to file")
 	csvOut := fs.String("csv", "", "write findings CSV to file")
-	maxSize := fs.Int64("max-size", 200, "skip files larger than N MB")
+	maxSize := fs.Int64("max-size", 200, "do not scan files larger than N MB; they are listed and make a match-free scan incomplete (exit 3)")
 	timeout := fs.Duration("timeout", engine.DefaultScanTimeout, "per-file scan timeout (e.g. 30s, 2m)")
 	exTimeout := fs.Duration("extract-timeout", engine.DefaultExtractTimeout, "--firmware: binwalk time limit")
 	exMaxSize := fs.Int64("extract-max-size", engine.DefaultExtractMaxBytes>>20, "--firmware: max total MB extracted")
@@ -248,7 +248,13 @@ func cmdScan(args []string, work string) int {
 		}
 	}
 
-	if stats.Incomplete() {
+	for _, p := range stats.TooLarge {
+		fmt.Fprintf(os.Stderr, "not scanned, larger than --max-size: %s\n", term(p))
+	}
+	if n := len(stats.TooLarge); n > 0 {
+		fmt.Fprintf(os.Stderr, "warning: scan incomplete: %d file(s) larger than --max-size were not scanned\n", n)
+	}
+	if stats.Errors > 0 || stats.Timeouts > 0 {
 		fmt.Fprintf(os.Stderr, "warning: scan incomplete: %d file(s) could not be read or scanned and %d timed out\n",
 			stats.Errors, stats.Timeouts)
 	}

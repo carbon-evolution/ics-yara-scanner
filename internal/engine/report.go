@@ -34,11 +34,17 @@ type Stats struct {
 	Skipped  int // larger than the size cap, or a pipe, socket or device; not scanned
 	Errors   int // could not be read or scanned
 	Timeouts int // scan stopped at the per-file timeout
+
+	// TooLarge names the files over the size cap. They are part of Skipped.
+	TooLarge []string
 }
 
 // Incomplete reports whether some files could not be fully scanned, so an
 // empty result must not be read as "clean".
-func (s Stats) Incomplete() bool { return s.Errors > 0 || s.Timeouts > 0 }
+// Pipes, sockets and devices have no content to scan and do not count.
+func (s Stats) Incomplete() bool {
+	return s.Errors > 0 || s.Timeouts > 0 || len(s.TooLarge) > 0
+}
 
 // WriteJSON writes findings as a JSON array.
 func WriteJSON(w io.Writer, fs []Finding) error {

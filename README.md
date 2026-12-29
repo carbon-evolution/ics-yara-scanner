@@ -76,11 +76,12 @@ technique IDs are stored in the index and are not shown in scan reports yet
   | `0` | clean: every file was scanned and nothing matched |
   | `1` | at least one match |
   | `2` | error: usage, a `PATH` that does not exist or is a pipe or device, rules, firmware extraction, or a `--json`/`--csv` report that could not be written |
-  | `3` | incomplete: no matches, but some files could not be read or hit the timeout, or some rules could not be used (they are named on stderr), so this is **not** a clean result |
+  | `3` | incomplete: no matches, but some files could not be read, hit the timeout or are larger than `--max-size`, or some rules could not be used (they are named on stderr), so this is **not** a clean result |
 
   If `PATH` is a symlink it is followed; links inside it are not. Files
-  larger than `--max-size`, and pipes, sockets and devices, are counted as
-  `skipped` in the summary.
+  larger than `--max-size` (default `200`) are not scanned: each one is named
+  on stderr. Pipes, sockets and devices are never opened. Both are counted as
+  `skipped` in the summary, but only the large files make a scan incomplete.
   CSV cells that begin with `=`, `+`, `-`, `@`, tab or CR are prefixed with
   `'` so spreadsheets show them as text; JSON keeps exact names. File names
   printed to the terminal have control and bidi characters escaped.

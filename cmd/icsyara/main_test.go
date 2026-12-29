@@ -75,6 +75,36 @@ func TestScanExitCodes(t *testing.T) {
 	}
 }
 
+// Issue #32: a file over --max-size was not looked at, so the scan is not clean.
+func TestScanTooLargeIsIncomplete(t *testing.T) {
+	work := workWithRule(t, evilRule)
+	dir := t.TempDir()
+	big := filepath.Join(dir, "big\x1b[2J.img")
+	if err := os.WriteFile(big, nil, 0o644); err != nil {
+		t.Skipf("filesystem rejects the name: %v", err)
+	}
+	if err := os.Truncate(big, 2<<20); err != nil {
+		t.Fatal(err)
+	}
+	var code int
+	stderr := captureStderr(t, func() { code = run([]string{"scan", "--max-size", "1", dir}, work) })
+	if code != exitIncomplete {
+		t.Errorf("exit %d, want %d", code, exitIncomplete)
+	}
+	if !strings.Contains(stderr, `big\x1b[2J.img`) || strings.ContainsRune(stderr, 0x1b) {
+		t.Errorf("skipped file not named, or not escaped: %q", stderr)
+	}
+	// A match elsewhere still counts as a match, and a larger limit scans it all.
+	os.WriteFile(filepath.Join(dir, "hit.bin"), []byte("evilcfg"), 0o644)
+	if got := run([]string{"scan", "--max-size", "1", dir}, work); got != exitMatches {
+		t.Errorf("with a match: exit %d, want %d", got, exitMatches)
+	}
+	os.Remove(filepath.Join(dir, "hit.bin"))
+	if got := run([]string{"scan", "--max-size", "3", dir}, work); got != exitClean {
+		t.Errorf("under the limit: exit %d, want %d", got, exitClean)
+	}
+}
+
 // Issue #26: a report that cannot be written is an error, not a silent skip.
 func TestScanReportWriteFailure(t *testing.T) {
 	work := workWithRule(t, evilRule)

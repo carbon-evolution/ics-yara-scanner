@@ -6,6 +6,11 @@ aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- `scan` exits `3` (incomplete) instead of `0` when nothing matched but files
+  larger than `--max-size` were left out, and names those files on stderr. A
+  script that treats `3` as a failure can raise `--max-size` (#32).
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

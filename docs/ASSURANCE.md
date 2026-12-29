@@ -140,7 +140,8 @@ These are real gaps found while writing this document. R1 to R6 were tracked as 
   every name printed to the terminal is escaped (CWE-150) by the new [`sanitize`](../internal/sanitize/sanitize.go)
   package; JSON keeps exact names. Tests: `TestScanExitCodes`, `TestScanReportWriteFailure`,
   `TestScanEscapesHostileNames`, `TestWriteCSVNeutralisesFormulas`, `TestCSVCell`, `TestTerminal`, `FuzzSanitize`.
-  Remaining: files over `--max-size` are counted as `skipped` in the summary but do not change the exit code.
+  Files over `--max-size` are named on stderr and also make a match-free scan exit `3`
+  ([#32](https://github.com/carbon-evolution/ics-yara-scanner/issues/32), `TestScanTooLargeIsIncomplete`).
 - **R6. Fixed: no per-scan timeout.** ([#25](https://github.com/carbon-evolution/ics-yara-scanner/issues/25))
   Each worker's scanner has a YARA-X timeout (`--timeout`, default 60 s; YARA-X rounds up to whole seconds). A file
   that hits it is counted in `Stats.Timeouts`, printed as `timeouts=N` and makes a match-free scan exit `3`
